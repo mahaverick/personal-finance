@@ -1,0 +1,75 @@
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { apiClient, unwrap } from '@/http/client'
+import { financeKeys } from '@/queries/finance-keys.queries'
+import { listQueryOptions } from '@/queries/list.queries'
+import type { ApiSuccess } from '@/types/api.types'
+import type { FinanceCategory, FinanceTransaction } from '@/types/finance.types'
+import type { ListRequest } from '@/types/list.types'
+
+/** What `PATCH /finance/transactions/:id` takes: only what changed. A rule needs a category. */
+export interface UpdateTransactionBody {
+  categoryId?: string
+  memberId?: string | null
+  note?: string | null
+  createRule?: { pattern: string }
+}
+
+/**
+ * One page of the household's transactions, newest first.
+ * @param slug - The household.
+ * @param request - From `listRequest(transactionsList, …)`.
+ */
+export function transactionsListOptions(slug: string, request: ListRequest) {
+  return listQueryOptions<FinanceTransaction>({
+    key: financeKeys.transactions(slug),
+    path: `/tenants/${slug}/finance/transactions`,
+    request,
+  })
+}
+
+/**
+ * The household's categories.
+ * @param slug - The household.
+ */
+export function financeCategoriesQueryOptions(slug: string) {
+  return queryOptions({
+    queryKey: financeKeys.categories(slug),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await apiClient.get<ApiSuccess<FinanceCategory[]>>(`/tenants/${slug}/finance/categories`, {
+          signal,
+        })
+      ),
+  })
+}
+
+/**
+ * Reads the household's categories.
+ * @param slug - The household.
+ */
+export function useFinanceCategories(slug: string) {
+  return useQuery(financeCategoriesQueryOptions(slug))
+}
+
+/**
+ * Edits one transaction. A new rule also recategorises other lines, so the
+ * transactions and the summary are stale afterwards, settled or not.
+ * @param slug - The household.
+ */
+export function useUpdateTransaction(slug: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, body }: { id: string; body: UpdateTransactionBody }) =>
+      unwrap(
+        await apiClient.patch<ApiSuccess<FinanceTransaction>>(
+          `/tenants/${slug}/finance/transactions/${id}`,
+          body
+        )
+      ),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: financeKeys.transactions(slug) }),
+        queryClient.invalidateQueries({ queryKey: financeKeys.summary(slug) }),
+      ]),
+  })
+}

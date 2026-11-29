@@ -1,0 +1,542 @@
+/**
+ * @file The fixed value sets and limits of the household finance tables,
+ * mirrored into their CHECK constraints, and the copy their routes answer.
+ */
+
+/**
+ * The banks and brokers an account can belong to.
+ */
+export const FINANCE_INSTITUTIONS = [
+  'hdfc',
+  'idfc_first',
+  'axis',
+  'icici',
+  'zerodha',
+  'other',
+] as const
+
+/**
+ * One of `FINANCE_INSTITUTIONS`.
+ */
+export type FinanceInstitution = (typeof FINANCE_INSTITUTIONS)[number]
+
+/**
+ * What an account is.
+ */
+export const FINANCE_ACCOUNT_KINDS = [
+  'savings',
+  'credit_card',
+  'prepaid',
+  'broker',
+  'loan',
+  'other',
+] as const
+
+/**
+ * One of `FINANCE_ACCOUNT_KINDS`.
+ */
+export type FinanceAccountKind = (typeof FINANCE_ACCOUNT_KINDS)[number]
+
+/**
+ * The statement layouts a parser exists for. An account with none is tracked
+ * by hand.
+ */
+export const FINANCE_STATEMENT_FORMATS = ['hdfc_savings', 'hdfc_credit_card'] as const
+
+/**
+ * One of `FINANCE_STATEMENT_FORMATS`.
+ */
+export type FinanceStatementFormat = (typeof FINANCE_STATEMENT_FORMATS)[number]
+
+/**
+ * The institution and kind each statement format belongs to.
+ */
+export const STATEMENT_FORMAT_ACCOUNTS = {
+  hdfc_savings: { institution: 'hdfc', kind: 'savings' },
+  hdfc_credit_card: { institution: 'hdfc', kind: 'credit_card' },
+} as const satisfies Record<
+  FinanceStatementFormat,
+  { institution: FinanceInstitution; kind: FinanceAccountKind }
+>
+
+/**
+ * The only kind an account may name as the one that pays its bill.
+ */
+export const PAYS_FROM_KIND: FinanceAccountKind = 'savings'
+
+/**
+ * The only kind that has an account paying its bill.
+ */
+export const PAYS_FROM_OWNER_KIND: FinanceAccountKind = 'credit_card'
+
+/**
+ * The longest display name, account name or statement name, in characters.
+ */
+export const FINANCE_NAME_MAX_LENGTH = 100
+/**
+ * The digits of an account number that are kept: the last four.
+ */
+export const FINANCE_NUMBER_MASK_LENGTH = 4
+/**
+ * The longest statement PDF password, in characters.
+ */
+export const FINANCE_PASSWORD_MAX_LENGTH = 128
+/**
+ * The longest name printed on a statement, in characters.
+ */
+export const FINANCE_STATEMENT_NAME_MAX_LENGTH = 100
+/**
+ * The most statement names one person may have.
+ */
+export const FINANCE_STATEMENT_NAMES_MAX = 10
+
+/**
+ * The 409 code for a second live account with the same institution, kind and number.
+ */
+export const ACCOUNT_EXISTS_CODE = 'ACCOUNT_EXISTS'
+
+/**
+ * The 409 message for a duplicate account.
+ */
+export const ACCOUNT_EXISTS_MESSAGE =
+  'Your household already has this account. Edit the existing one instead.'
+/**
+ * The 400 message for a pay-from account that is not allowed.
+ */
+export const PAYS_FROM_INVALID_MESSAGE =
+  'Choose a savings account from this household, and only for a credit card.'
+/**
+ * The 400 message for an owner who is not in the household.
+ */
+export const OWNER_MEMBER_INVALID_MESSAGE = 'Choose a person who is in this household.'
+/**
+ * The 400 message for a statement format that does not fit the account.
+ */
+export const STATEMENT_FORMAT_MISMATCH_MESSAGE =
+  "This statement format doesn't fit the institution and kind. Pick a matching format, or none."
+/**
+ * The success message for an account create or update.
+ */
+export const ACCOUNT_SAVED_MESSAGE = 'Account saved.'
+/**
+ * The success message for an account removal.
+ */
+export const ACCOUNT_DELETED_MESSAGE = 'Account removed.'
+/**
+ * The success message for a saved statement password.
+ */
+export const ACCOUNT_PASSWORD_SAVED_MESSAGE = 'Statement password saved.'
+/**
+ * The success message for a removed statement password.
+ */
+export const ACCOUNT_PASSWORD_CLEARED_MESSAGE = 'Statement password removed.'
+/**
+ * The success message for a person update.
+ */
+export const MEMBER_SAVED_MESSAGE = 'Person saved.'
+
+/**
+ * Where an uploaded statement stands: from `queued` for the import to read it,
+ * to `imported` or one of the states that need a person.
+ */
+export const FINANCE_STATEMENT_STATUSES = [
+  'queued',
+  'parsing',
+  'imported',
+  'needs_review',
+  'password_needed',
+  'unsupported',
+  'account_mismatch',
+  'failed',
+] as const
+
+/**
+ * One of `FINANCE_STATEMENT_STATUSES`.
+ */
+export type FinanceStatementStatus = (typeof FINANCE_STATEMENT_STATUSES)[number]
+
+/**
+ * The only statuses a person may retry from.
+ */
+export const STATEMENT_RETRYABLE_STATUSES = ['password_needed', 'failed', 'unsupported'] as const
+
+/**
+ * Every status a retry may start from: the retryable ones, and `parsing`
+ * once it has not changed for `STATEMENT_STUCK_AFTER_MS` (its job died).
+ */
+export const STATEMENT_RETRY_FROM_STATUSES = [...STATEMENT_RETRYABLE_STATUSES, 'parsing'] as const
+
+/**
+ * One of `STATEMENT_RETRY_FROM_STATUSES`.
+ */
+export type StatementRetryFromStatus = (typeof STATEMENT_RETRY_FROM_STATUSES)[number]
+
+/**
+ * How long a statement may sit in `parsing` before a retry may restart it:
+ * well past the parser's 90-second limit times three attempts and their backoff.
+ */
+export const STATEMENT_STUCK_AFTER_MS = 15 * 60_000
+
+/**
+ * The raw body limit of the upload route, as `express.raw` reads it.
+ */
+export const STATEMENT_UPLOAD_LIMIT = '15mb'
+
+/**
+ * The bytes every PDF starts with.
+ */
+export const PDF_MAGIC = '%PDF-'
+
+/**
+ * The 400 code for an upload whose bytes are not a PDF.
+ */
+export const NOT_A_PDF_CODE = 'NOT_A_PDF'
+
+/**
+ * The 400 message for an upload whose bytes are not a PDF.
+ */
+export const NOT_A_PDF_MESSAGE = 'This file is not a PDF. Upload the statement as a PDF file.'
+
+/**
+ * The 409 code for a retry from a status that cannot recover.
+ */
+export const STATEMENT_NOT_RETRYABLE_CODE = 'STATEMENT_NOT_RETRYABLE'
+
+/**
+ * The 409 message for a retry from a status that cannot recover.
+ */
+export const STATEMENT_NOT_RETRYABLE_MESSAGE =
+  'This statement is not waiting on you. Retry works after a failure, an unsupported layout, a missing password, or 15 minutes stuck reading.'
+
+/**
+ * The success message for a new upload.
+ */
+export const STATEMENT_UPLOADED_MESSAGE = 'Statement uploaded. We are reading it now.'
+
+/**
+ * The success message for an upload the account already holds.
+ */
+export const STATEMENT_DUPLICATE_MESSAGE = 'Already imported'
+
+/**
+ * The success message for a retry.
+ */
+export const STATEMENT_RETRIED_MESSAGE = 'We are reading the statement again.'
+
+/**
+ * The success message for a removed statement.
+ */
+export const STATEMENT_DELETED_MESSAGE = 'Statement removed.'
+
+/**
+ * The status detail of a statement whose import could not be queued.
+ */
+export const STATEMENT_QUEUE_FAILED_DETAIL =
+  'We could not start reading this statement. Retry it in a moment.'
+
+/**
+ * Which way money moved on a transaction.
+ */
+export const FINANCE_TRANSACTION_DIRECTIONS = ['debit', 'credit'] as const
+
+/**
+ * One of `FINANCE_TRANSACTION_DIRECTIONS`.
+ */
+export type FinanceTransactionDirection = (typeof FINANCE_TRANSACTION_DIRECTIONS)[number]
+
+/**
+ * The marks a transaction can carry: a move between the household's own
+ * accounts, a card bill payment, a refund, a fee, interest, and a foreign
+ * exchange charge.
+ */
+export const FINANCE_TRANSACTION_FLAGS = [
+  'transfer',
+  'card_payment',
+  'refund',
+  'fee',
+  'interest',
+  'fx',
+] as const
+
+/**
+ * One of `FINANCE_TRANSACTION_FLAGS`.
+ */
+export type FinanceTransactionFlag = (typeof FINANCE_TRANSACTION_FLAGS)[number]
+
+/**
+ * Who set a transaction's category: a rule, the AI, or a person.
+ */
+export const FINANCE_CATEGORY_SOURCES = ['rule', 'ai', 'user'] as const
+
+/**
+ * One of `FINANCE_CATEGORY_SOURCES`.
+ */
+export type FinanceCategorySource = (typeof FINANCE_CATEGORY_SOURCES)[number]
+
+/**
+ * How long the API waits for the parser, in milliseconds: above the parser's
+ * own 60-second parse limit, so the parser answers `parse_timeout` first.
+ */
+export const PARSER_REQUEST_TIMEOUT_MS = 90_000
+
+/**
+ * The parser's error codes that decide a statement's status, as
+ * parser/README.md lists them. Any other answer is retried.
+ */
+export const PARSER_DECISIVE_CODES = [
+  'password_required',
+  'password_incorrect',
+  'unsupported_format',
+  'unreadable_pdf',
+  'too_many_pages',
+  'parse_timeout',
+  'file_too_large',
+] as const
+
+/**
+ * One of `PARSER_DECISIVE_CODES`.
+ */
+export type ParserDecisiveCode = (typeof PARSER_DECISIVE_CODES)[number]
+
+/**
+ * The status detail of a statement the saved password does not open.
+ */
+export const STATEMENT_PASSWORD_NEEDED_MESSAGE =
+  "We couldn't open this PDF with the saved password. Update the password for this account, then retry."
+
+/**
+ * The status detail of a statement no parser recognises.
+ */
+export const STATEMENT_UNSUPPORTED_MESSAGE =
+  "We don't read this statement layout yet. Download the statement again from your bank as a PDF, then retry."
+
+/**
+ * The status detail of a statement for another account.
+ */
+export const STATEMENT_ACCOUNT_MISMATCH_MESSAGE =
+  "This statement's account number doesn't end in the digits saved for this account. Upload it to the matching account."
+
+/**
+ * The status detail of a statement whose account was removed before it was read.
+ */
+export const STATEMENT_ACCOUNT_REMOVED_MESSAGE =
+  'This account was removed before we read the statement. Add the account again, then upload the statement.'
+
+/**
+ * What the uploader's notice says about a statement whose totals don't match.
+ * The status detail names the check and the difference; the notice and its
+ * email never carry an amount.
+ */
+export const STATEMENT_REVIEW_EMAIL_MESSAGE =
+  "We stored this statement's transactions, but its totals don't match. Open the statement to see which check is off."
+
+/**
+ * The status detail of each parser answer that ends a statement as `failed`.
+ */
+export const STATEMENT_FAILED_MESSAGES = {
+  unreadable_pdf:
+    "This file isn't a readable PDF. Download the statement again from your bank, then upload the new file.",
+  too_many_pages:
+    'This PDF has over 200 pages. Download a shorter period from your bank, then upload it.',
+  parse_timeout:
+    'Reading this PDF took over a minute, so we stopped. Download a shorter period from your bank, then upload it.',
+  file_too_large:
+    'This PDF is over 15 MB. Download a shorter period from your bank, then upload it.',
+  rejected:
+    "We couldn't read this statement. Retry it, and if it stops again, contact support with the statement's date.",
+  exhausted: "We couldn't reach the statement reader after three tries. Retry it in five minutes.",
+} as const
+
+/**
+ * The reason a statement ends `failed`: one of the parser's own codes, a
+ * request the parser refused or an answer the API could not read
+ * (`rejected`), or every attempt used up (`exhausted`).
+ */
+export type StatementFailureReason = keyof typeof STATEMENT_FAILED_MESSAGES
+
+/**
+ * What a category is for: spending, income, or money moved between the household's own accounts.
+ */
+export const FINANCE_CATEGORY_KINDS = ['spend', 'income', 'transfer'] as const
+
+/**
+ * One of `FINANCE_CATEGORY_KINDS`.
+ */
+export type FinanceCategoryKind = (typeof FINANCE_CATEGORY_KINDS)[number]
+
+/**
+ * How a rule reads its pattern: as text the merchant contains, or as a regular expression.
+ */
+export const FINANCE_RULE_PATTERN_TYPES = ['contains', 'regex'] as const
+
+/**
+ * One of `FINANCE_RULE_PATTERN_TYPES`.
+ */
+export type FinanceRulePatternType = (typeof FINANCE_RULE_PATTERN_TYPES)[number]
+
+/**
+ * Who made a rule: the household's seed, a person, or an agent.
+ */
+export const FINANCE_RULE_SOURCES = ['seed', 'user', 'agent'] as const
+
+/**
+ * One of `FINANCE_RULE_SOURCES`.
+ */
+export type FinanceRuleSource = (typeof FINANCE_RULE_SOURCES)[number]
+
+/**
+ * The priority of a rule a person made; a lower number is tried first, so
+ * these come before every seed rule.
+ */
+export const USER_RULE_PRIORITY = 100
+
+/**
+ * The priority of the first seed rule; each later one takes the next number.
+ */
+export const SEED_RULE_PRIORITY_BASE = 1000
+
+/**
+ * The longest rule pattern a person may save.
+ */
+export const FINANCE_RULE_PATTERN_MAX_LENGTH = 100
+
+/**
+ * How long the AI's answer for a merchant, or its refusal to answer, is kept
+ * before the merchant may be asked about again.
+ */
+export const AI_DECISION_TTL_DAYS = 30
+
+/**
+ * The lowest confidence at which the AI's category is applied.
+ */
+export const AI_CONFIDENCE_THRESHOLD = 0.7
+
+/**
+ * The most distinct merchants sent to the AI in one call.
+ */
+export const AI_BATCH_SIZE = 50
+
+/**
+ * Shown when a category does not belong to the household.
+ */
+export const CATEGORY_INVALID_MESSAGE = 'Choose a category from this household.'
+
+/**
+ * Shown when a rule pattern is empty after trimming.
+ */
+export const RULE_PATTERN_INVALID_MESSAGE =
+  'Enter 1 to 100 characters of text the merchant name contains.'
+
+/**
+ * Shown when a regular expression rule is too complex to run safely.
+ */
+export const RULE_REGEX_UNSAFE_MESSAGE =
+  'Use a simpler pattern. Leave out repeated groups, lookarounds and backreferences, then try again.'
+
+/**
+ * Shown when a person or agent tries to save a regular expression as a rule.
+ */
+export const RULE_REGEX_NOT_ALLOWED_MESSAGE =
+  'Rules match text, not patterns. Enter the words the merchant name contains.'
+
+/**
+ * The most characters a note on a transaction may hold.
+ */
+export const TRANSACTION_NOTE_MAX_LENGTH = 500
+
+/**
+ * The kinds of category a person may create; `transfer` belongs to the seed.
+ */
+export const USER_CATEGORY_KINDS = ['spend', 'income'] as const
+
+/**
+ * The 409 code for a second category with the same name.
+ */
+export const CATEGORY_EXISTS_CODE = 'CATEGORY_EXISTS'
+
+/**
+ * The 409 message for a duplicate category name.
+ */
+export const CATEGORY_EXISTS_MESSAGE =
+  'Your household already has a category with this name. Choose another name.'
+
+/**
+ * Shown when a parent category does not belong to the household.
+ */
+export const PARENT_CATEGORY_INVALID_MESSAGE = 'Choose a parent category from this household.'
+
+/**
+ * Shown when a transaction edit changes nothing.
+ */
+export const TRANSACTION_EDIT_EMPTY_MESSAGE = 'Choose a category, a person or a note to change.'
+
+/**
+ * Shown when a rule is asked for without a category.
+ */
+export const RULE_NEEDS_CATEGORY_MESSAGE = 'Choose the category this rule files transactions under.'
+
+/**
+ * Shown when a rule is saved as anything but a text match.
+ */
+export const RULE_TYPE_NOT_ALLOWED_MESSAGE = 'Rules match text. Leave the type out or use contains.'
+
+/**
+ * Sent after a transaction edit.
+ */
+export const TRANSACTION_SAVED_MESSAGE = 'Transaction saved.'
+
+/**
+ * Sent after a category is created.
+ */
+export const CATEGORY_SAVED_MESSAGE = 'Category saved.'
+
+/**
+ * Sent after a rule is created.
+ */
+export const RULE_SAVED_MESSAGE = 'Rule saved.'
+
+/**
+ * Sent after a rule is removed.
+ */
+export const RULE_DELETED_MESSAGE = 'Rule removed.'
+
+/**
+ * The card-bill alerts, each sent once per statement: interest was charged,
+ * the bill was not paid in full by its due date, the bill is more than the
+ * paying account holds, and the bill is due within five days.
+ */
+export const FINANCE_ALERT_KINDS = [
+  'card_interest_charged',
+  'card_partial_payment',
+  'card_bill_exceeds_balance',
+  'card_bill_due',
+] as const
+
+/**
+ * One of `FINANCE_ALERT_KINDS`.
+ */
+export type FinanceAlertKind = (typeof FINANCE_ALERT_KINDS)[number]
+
+/**
+ * The household's day, for the alerts' "days before the due date" and for
+ * the daily run's schedule.
+ */
+export const FINANCE_ALERT_TIME_ZONE = 'Asia/Kolkata'
+
+/**
+ * How many days ahead of a due date the reminder and the balance check start.
+ */
+export const CARD_ALERT_DAYS_AHEAD = 5
+
+/**
+ * The days after the statement date a card's due date is assumed to fall
+ * when the statement prints none: only to tell a backfilled statement from
+ * a current one, never to remind anyone of a date.
+ */
+export const CARD_DUE_FALLBACK_DAYS = 20
+
+/**
+ * How many days after a due date a part-payment alert is still emailed;
+ * one found later (a backfill) is in-app only.
+ */
+export const PARTIAL_PAYMENT_EMAIL_DAYS = 10

@@ -1,0 +1,77 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":semanticCommits", "helpers:pinGitHubActionDigests"],
+  "schedule": ["before 6am on monday"],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "labels": ["security"],
+    "minimumReleaseAge": null,
+    "schedule": ["at any time"]
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on the first day of the month"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track the explicit Corepack pin in the Dockerfile, devcontainer, and README install instructions — none of Renovate's built-in managers see a version embedded in a shell command or prose.",
+      "managerFilePatterns": [
+        "/^Dockerfile$/",
+        "/^\\.devcontainer/devcontainer\\.json$/",
+        "/^README\\.md$/"
+      ],
+      "matchStrings": ["corepack@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "corepack",
+      "datasourceTemplate": "npm"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "tsc 6 and typescript-eslint 8.70.1 (untyped ESLint parser) peer typescript <6.1.0; Oxlint's type-aware engine bundles its own TS 7 (see CLAUDE.md)",
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<6.1.0"
+    },
+    {
+      "description": "Stay on the Node 26 LTS line until the next LTS move is made on purpose. Covers every Node version pin in the repo: the docker `node` image (Dockerfile), `.node-version` and `actions/setup-node`'s `node-version:` in pr-title.yml (both the node-version datasource, depName `node`), and the devcontainer's `mcr.microsoft.com/devcontainers/typescript-node` image tag.",
+      "matchDepNames": ["node", "mcr.microsoft.com/devcontainers/typescript-node"],
+      "allowedVersions": "<27"
+    },
+    {
+      "groupName": "dev tooling",
+      "matchPackageNames": [
+        "eslint",
+        "eslint-*",
+        "@eslint/*",
+        "typescript-eslint",
+        "vite-plus",
+        "@voidzero-dev/*",
+        "oxlint",
+        "oxlint-tsgolint",
+        "oxfmt",
+        "vitest",
+        "@vitest/*"
+      ]
+    },
+    { "groupName": "opentelemetry", "matchPackageNames": ["@opentelemetry/*"] },
+    { "groupName": "types", "matchPackageNames": ["@types/*"] },
+    {
+      "description": "Minor, patch and digest updates merge themselves once the required checks pass.",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "automerge": true,
+      "platformAutomerge": true
+    },
+    {
+      "description": "Majors always wait for a human.",
+      "matchUpdateTypes": ["major"],
+      "automerge": false
+    },
+    {
+      "description": "The pinned toolchain always waits for a human.",
+      "matchDepNames": ["node", "typescript", "mcr.microsoft.com/devcontainers/typescript-node"],
+      "automerge": false
+    }
+  ]
+}

@@ -1,0 +1,253 @@
+/**
+ * @file `resolveTenant` and `requireRole` against the real per-worker Postgres
+ * database (`tests/helpers/worker-database.ts`), through a real Express
+ * dispatch: a direct call (`tests/unit/middlewares/tenant.middleware.test.ts`)
+ * cannot show that `requestContextStore.enterWith(...)` survives Express 5's
+ * `next()` hop into a downstream handler. Each test builds a small standalone
+ * `express()` app with a bare probe route instead of mounting the real
+ * `/tenants/*` router, so only these two middlewares are under test.
+ */
+import { randomUUID } from 'node:crypto'
+import express, { type Express, type NextFunction, type Request, type Response } from 'express'
+import { afterEach, describe, expect, it } from 'vite-plus/test'
+import type { MembershipRole } from '@/constants/tenant.constants'
+import { errorHandler } from '@/middlewares/error.middleware'
+import { requestContext } from '@/middlewares/request-context.middleware'
+import { requestId } from '@/middlewares/request-id.middleware'
+import { requireRole, resolveTenant } from '@/middlewares/tenant.middleware'
+import { TenantRepository, type CreateTenantInput } from '@/repositories/tenant.repository'
+import { UserMembershipRepository } from '@/repositories/user-membership.repository'
+import { UserRepository } from '@/repositories/user.repository'
+import { sql } from '@/services/database.service'
+import { requestContextStore, type TenantContext } from '@/services/request-context.service'
+import type { RequestPrincipal } from '@/types/actor'
+import { truncateAuditLogs } from '../../helpers/audit-log'
+import { request } from '../../helpers/request'
+
+/**
+ * The body the probe handler responds with: what `resolveTenant` attached to
+ * `request.principal` and to the ALS store's `.tenant`. Typing it lets a test
+ * assert either without `no-unsafe-member-access` on supertest's `any` body.
+ * The probe route is test scaffolding, so its body is plain JSON, not an
+ * enveloped `successResponse`.
+ */
+interface ProbeBody {
+  principal: RequestPrincipal | undefined
+  contextTenant: TenantContext | undefined
+}
+
+/**
+ * The error envelope `errorHandler` (error.middleware.ts) sends for a
+ * rejected `HttpError`: `{ success, message, statusCode, requestId }`, with
+ * `code` and `errors` omitted because `resolveTenant` sets neither. Typed so
+ * the 404 comparison below can read fields, as `ProbeBody` does.
+ */
+interface ErrorEnvelope {
+  success: boolean
+  message: string
+  statusCode: number
+  requestId: string
+}
+
+const tenantRepository = new TenantRepository()
+const userMembershipRepository = new UserMembershipRepository()
+const userRepository = new UserRepository()
+
+/**
+ * A disposable email unique to this call, so it cannot collide with rows other
+ * tests in this worker's database hold.
+ */
+function uniqueEmail(): string {
+  return `tenant-middleware-${randomUUID()}@example.test`
+}
+
+/**
+ * A throwaway tenant slug unique to this call.
+ */
+function uniqueSlug(): string {
+  return `tenant-${randomUUID()}`
+}
+
+/**
+ * Sets `request.user` from a real user id, standing in for `requireAuth`,
+ * which is not exercised here: `resolveTenant` reads only `request.user.id`.
+ * `tests/integration/api/tenant.test.ts` covers the real `requireAuth`
+ * composition end to end.
+ */
+function stubAuthenticatedUser(userId: string) {
+  return (thisRequest: Request, _response: Response, next: NextFunction): void => {
+    thisRequest.user = {
+      id: userId,
+      email: 'stub@example.test',
+      firstName: null,
+      lastName: null,
+    }
+    next()
+  }
+}
+
+/**
+ * The probe handler at the end of every chain `buildApp` builds. It reports
+ * what the chain ahead of it attached, so one request shows both
+ * `request.principal` and the ALS store's `.tenant`. It runs only after
+ * `resolveTenant` (and `requireRole`, where composed) called `next()`, so
+ * `request.principal` is always set here.
+ */
+function probe(thisRequest: Request, response: Response): void {
+  response.json({
+    principal: thisRequest.principal,
+    contextTenant: requestContextStore.getStore()?.tenant,
+  } satisfies ProbeBody)
+}
+
+/**
+ * A standalone app wiring `requestId`, `requestContext`, `stubAuthenticatedUser`
+ * (only when `userId` is given, so `undefined` simulates a route missing
+ * `requireAuth`), `resolveTenant`, `requireRole(...roles)` (only when `roles`
+ * is given) and `probe`, on `/tenants/:slug/probe`. It is not listening.
+ */
+function buildApp(userId: string | undefined, roles?: MembershipRole[]): Express {
+  const app = express()
+  app.use(requestId)
+  app.use(requestContext)
+  if (userId) app.use(stubAuthenticatedUser(userId))
+
+  const chain = roles ? [resolveTenant(), requireRole(...roles)] : [resolveTenant()]
+
+  app.get('/tenants/:slug/probe', ...chain, probe)
+  app.use(errorHandler)
+  return app
+}
+
+describe('resolveTenant + requireRole (integration)', () => {
+  const createdTenantIds: string[] = []
+  const createdUserIds: string[] = []
+
+  afterEach(async () => {
+    await truncateAuditLogs()
+    if (createdTenantIds.length > 0) {
+      await sql`delete from tenants where id = any(${createdTenantIds})`
+      createdTenantIds.length = 0
+    }
+    if (createdUserIds.length === 0) {
+      return
+    }
+
+    await sql`delete from users where id = any(${createdUserIds})`
+    createdUserIds.length = 0
+  })
+
+  /**
+   * A fresh user, tracked for cleanup; returns its id.
+   */
+  async function createUser(): Promise<string> {
+    const user = await userRepository.create({ email: uniqueEmail() })
+    createdUserIds.push(user.id)
+    return user.id
+  }
+
+  /**
+   * A fresh tenant with `ownerId` as its owner, tracked for cleanup.
+   */
+  async function createTenant(ownerId: string, overrides: Partial<CreateTenantInput> = {}) {
+    const tenant = await tenantRepository.create({
+      name: 'Acme Inc',
+      slug: uniqueSlug(),
+      ownerId,
+      ...overrides,
+    })
+    createdTenantIds.push(tenant.id)
+    return tenant
+  }
+
+  it('resolves a tenant from the :slug param and attaches request.principal + the ALS tenant context', async () => {
+    const ownerId = await createUser()
+    const tenant = await createTenant(ownerId)
+    const app = buildApp(ownerId)
+
+    const response = await request(app).get(`/tenants/${tenant.slug}/probe`)
+
+    expect(response.status).toBe(200)
+    expect(response.body).toEqual({
+      principal: {
+        tenantId: tenant.id,
+        tenantSlug: tenant.slug,
+        isPlatformTenant: false,
+        role: 'owner',
+        memberRole: 'owner',
+        platformRole: null,
+        access: 'member',
+      },
+      contextTenant: { tenantId: tenant.id, tenantSlug: tenant.slug, role: 'owner' },
+    })
+  })
+
+  it('produces the SAME 404 body for a nonexistent tenant and for a real tenant the caller is not a member of (Ruling G)', async () => {
+    const ownerId = await createUser()
+    const outsiderId = await createUser()
+    const tenant = await createTenant(ownerId)
+    const outsiderApp = buildApp(outsiderId)
+
+    const nonexistentResponse = await request(outsiderApp).get(`/tenants/${uniqueSlug()}/probe`)
+    const nonMemberResponse = await request(outsiderApp).get(`/tenants/${tenant.slug}/probe`)
+    const nonexistentBody = nonexistentResponse.body as ErrorEnvelope
+    const nonMemberBody = nonMemberResponse.body as ErrorEnvelope
+
+    expect(nonexistentResponse.status).toBe(404)
+    expect(nonMemberResponse.status).toBe(404)
+    // requestId differs between any two requests, so it is excluded from the body comparison below; asserting it differs shows these were two distinct requests.
+    expect(nonexistentBody.requestId).not.toBe(nonMemberBody.requestId)
+    expect({
+      success: nonMemberBody.success,
+      message: nonMemberBody.message,
+      statusCode: nonMemberBody.statusCode,
+    }).toEqual({
+      success: nonexistentBody.success,
+      message: nonexistentBody.message,
+      statusCode: nonexistentBody.statusCode,
+    })
+  })
+
+  it('404s for a suspended tenant exactly like a nonexistent one', async () => {
+    const ownerId = await createUser()
+    const tenant = await createTenant(ownerId)
+    await sql`update tenants set lifecycle_state = 'suspended' where id = ${tenant.id}`
+    const app = buildApp(ownerId)
+
+    const response = await request(app).get(`/tenants/${tenant.slug}/probe`)
+
+    expect(response.status).toBe(404)
+  })
+
+  it('404s without crashing when the route is missing requireAuth (no request.user)', async () => {
+    const ownerId = await createUser()
+    const tenant = await createTenant(ownerId)
+    const app = buildApp(undefined)
+
+    const response = await request(app).get(`/tenants/${tenant.slug}/probe`)
+
+    expect(response.status).toBe(404)
+  })
+
+  it('requireRole lets an allowed role through', async () => {
+    const ownerId = await createUser()
+    const tenant = await createTenant(ownerId)
+    const app = buildApp(ownerId, ['owner', 'admin'])
+
+    const response = await request(app).get(`/tenants/${tenant.slug}/probe`)
+
+    expect(response.status).toBe(200)
+  })
+
+  it('requireRole rejects a disallowed role with 403, after resolveTenant already succeeded', async () => {
+    const ownerId = await createUser()
+    const viewerId = await createUser()
+    const tenant = await createTenant(ownerId)
+    await userMembershipRepository.create({ userId: viewerId, tenantId: tenant.id, role: 'viewer' })
+    const app = buildApp(viewerId, ['owner', 'admin'])
+
+    const response = await request(app).get(`/tenants/${tenant.slug}/probe`)
+
+    expect(response.status).toBe(403)
+  })
+})

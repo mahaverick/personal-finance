@@ -1,0 +1,144 @@
+import { describe, expect, it } from 'vite-plus/test'
+import {
+  canActorGrantRole,
+  canActorModifyTarget,
+  canChangeRoles,
+  canManageTenant,
+  canViewActivity,
+  isLastOwnerBlocked,
+  isStaff,
+  MEMBERSHIP_ROLES,
+} from '@/constants/roles'
+
+describe('canActorModifyTarget', () => {
+  it('lets an owner act on any non-owner target', () => {
+    for (const target of ['admin', 'manager', 'editor', 'viewer'] as const) {
+      expect(canActorModifyTarget('owner', target, false)).toBe(true)
+    }
+  })
+
+  it('lets an owner act on an owner only when it is themselves', () => {
+    expect(canActorModifyTarget('owner', 'owner', true)).toBe(true)
+    expect(canActorModifyTarget('owner', 'owner', false)).toBe(false)
+  })
+
+  it('blocks an admin from acting on an owner or another admin', () => {
+    expect(canActorModifyTarget('admin', 'owner', false)).toBe(false)
+    expect(canActorModifyTarget('admin', 'admin', false)).toBe(false)
+  })
+
+  it('blocks an admin from acting on their OWN admin membership', () => {
+    // The backend's matrix answers "no" for an admin target whatever `isSelf` says: the one cell where the expected self exception does not exist.
+    expect(canActorModifyTarget('admin', 'admin', true)).toBe(false)
+  })
+
+  it('lets an admin act on manager, editor and viewer', () => {
+    for (const target of ['manager', 'editor', 'viewer'] as const) {
+      expect(canActorModifyTarget('admin', target, false)).toBe(true)
+    }
+  })
+
+  it('denies every other actor role', () => {
+    for (const actor of ['manager', 'editor', 'viewer'] as const) {
+      expect(canActorModifyTarget(actor, 'viewer', false)).toBe(false)
+    }
+  })
+
+  it('denies every other actor role against every target, self or not', () => {
+    // The whole fail-closed row: role changes are owner-only and removals owner-or-admin, so manager, editor and viewer never get through.
+    for (const actor of ['manager', 'editor', 'viewer'] as const) {
+      for (const target of MEMBERSHIP_ROLES) {
+        expect(canActorModifyTarget(actor, target, false)).toBe(false)
+        expect(canActorModifyTarget(actor, target, true)).toBe(false)
+      }
+    }
+  })
+})
+
+describe('canActorGrantRole', () => {
+  it('lets an owner grant anything', () => {
+    for (const role of ['owner', 'admin', 'manager', 'editor', 'viewer'] as const) {
+      expect(canActorGrantRole('owner', role)).toBe(true)
+    }
+  })
+
+  it('stops an admin granting owner or admin', () => {
+    expect(canActorGrantRole('admin', 'owner')).toBe(false)
+    expect(canActorGrantRole('admin', 'admin')).toBe(false)
+    expect(canActorGrantRole('admin', 'manager')).toBe(true)
+  })
+
+  it('lets an admin grant every role below admin', () => {
+    for (const role of ['manager', 'editor', 'viewer'] as const) {
+      expect(canActorGrantRole('admin', role)).toBe(true)
+    }
+  })
+
+  it('denies every other actor role, including granting viewer', () => {
+    for (const actor of ['manager', 'editor', 'viewer'] as const) {
+      for (const role of MEMBERSHIP_ROLES) {
+        expect(canActorGrantRole(actor, role)).toBe(false)
+      }
+    }
+  })
+})
+
+describe('canChangeRoles', () => {
+  it('is owner-only — an admin cannot change even a viewer', () => {
+    expect(canChangeRoles('owner')).toBe(true)
+    expect(canChangeRoles('admin')).toBe(false)
+  })
+
+  it('denies manager, editor and viewer', () => {
+    for (const actor of ['manager', 'editor', 'viewer'] as const) {
+      expect(canChangeRoles(actor)).toBe(false)
+    }
+  })
+})
+
+describe('canManageTenant', () => {
+  it('is owner and admin', () => {
+    expect(canManageTenant('owner')).toBe(true)
+    expect(canManageTenant('admin')).toBe(true)
+  })
+
+  it('denies manager, editor and viewer', () => {
+    for (const actor of ['manager', 'editor', 'viewer'] as const) {
+      expect(canManageTenant(actor)).toBe(false)
+    }
+  })
+})
+
+describe('isLastOwnerBlocked', () => {
+  it('blocks an owner acting on their own membership when they are the only owner', () => {
+    expect(isLastOwnerBlocked({ targetRole: 'owner', isSelf: true, otherOwners: 0 })).toBe(true)
+  })
+
+  it('allows it once a second owner exists', () => {
+    expect(isLastOwnerBlocked({ targetRole: 'owner', isSelf: true, otherOwners: 1 })).toBe(false)
+  })
+
+  it('does not block acting on somebody else, or on a non-owner membership', () => {
+    expect(isLastOwnerBlocked({ targetRole: 'owner', isSelf: false, otherOwners: 0 })).toBe(false)
+    expect(isLastOwnerBlocked({ targetRole: 'admin', isSelf: true, otherOwners: 0 })).toBe(false)
+  })
+})
+
+describe('canViewActivity', () => {
+  // The audit-log route is `requireRole('owner', 'admin')` on the effective role, so a staff admin passes and a staff viewer does not.
+  it('allows owners and admins only', () => {
+    expect(MEMBERSHIP_ROLES.filter((role) => canViewActivity(role))).toEqual(['owner', 'admin'])
+  })
+})
+
+describe('isStaff', () => {
+  it('is true for any platform role', () => {
+    for (const role of MEMBERSHIP_ROLES) expect(isStaff(role)).toBe(true)
+  })
+
+  // A missing `platformRole` field reads as `undefined`, which must mean not staff.
+  it('is false for null and for a missing field', () => {
+    expect(isStaff(null)).toBe(false)
+    expect(isStaff(undefined)).toBe(false)
+  })
+})

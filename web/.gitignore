@@ -1,0 +1,65 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+.yarn/install-state.gz
+
+# production
+build
+dist
+dist-ssr
+
+# local files (.env)
+.env
+.env.local
+*.local
+
+# testing
+/coverage
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+
+# StyleSeed local evidence (screenshots, run records)
+.styleseed/evidence/
+
+# Playwright output
+/test-results/
+/playwright-report/
+
+# Agent tooling: per-machine files that must never be committed
+.claude/worktrees/
+.claude/settings.local.json
+.superpowers/
+# May hold credentials (e.g. a database DSN) — commit an .mcp.json.example instead
+.mcp.json
+
+# The capture run records (report.json, boot.json, navigation.json)
+/capture-records/
+
+# Left by an interrupted `pnpm ui:drift:refresh`; `pnpm ui:drift` fails while one exists.
+scripts/ui-registry.*/
+.vitest/

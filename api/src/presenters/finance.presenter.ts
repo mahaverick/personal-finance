@@ -1,0 +1,235 @@
+/**
+ * @file The household finance views. An account never carries its sealed
+ * statement password: the view says only whether one is saved.
+ */
+import type { FinanceAccount } from '@/database/models/finance-account.model'
+import type { FinanceCategory } from '@/database/models/finance-category.model'
+import type { FinanceMember } from '@/database/models/finance-member.model'
+import type { FinanceRule } from '@/database/models/finance-rule.model'
+import type { FinanceStatement } from '@/database/models/finance-statement.model'
+import type { FinanceTransaction } from '@/database/models/finance-transaction.model'
+
+/**
+ * A person of the household as the API shows them.
+ */
+export interface FinanceMemberView {
+  id: string
+  userId: string | null
+  displayName: string
+  statementNames: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+/**
+ * An account as the API shows it.
+ */
+export interface FinanceAccountView {
+  id: string
+  institution: FinanceAccount['institution']
+  kind: FinanceAccount['kind']
+  statementFormat: FinanceAccount['statementFormat']
+  name: string
+  numberMask: string
+  ownerMemberId: string | null
+  paysFromAccountId: string | null
+  hasPassword: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/**
+ * Present a member row.
+ * @param row - The row.
+ * @returns The view.
+ */
+export function presentFinanceMember(row: FinanceMember): FinanceMemberView {
+  return {
+    id: row.id,
+    userId: row.userId,
+    displayName: row.displayName,
+    statementNames: row.statementNames,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  }
+}
+
+/**
+ * Present an account row, leaving out the sealed password.
+ * @param row - The row.
+ * @returns The view, with `hasPassword` in place of the password.
+ */
+export function presentFinanceAccount(row: FinanceAccount): FinanceAccountView {
+  return {
+    id: row.id,
+    institution: row.institution,
+    kind: row.kind,
+    statementFormat: row.statementFormat,
+    name: row.name,
+    numberMask: row.numberMask,
+    ownerMemberId: row.ownerMemberId,
+    paysFromAccountId: row.paysFromAccountId,
+    hasPassword: row.passwordSealed !== null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  }
+}
+
+/**
+ * A statement as the API shows it. The object key and the file's hash stay inside.
+ */
+export interface FinanceStatementView {
+  id: string
+  accountId: string
+  uploadedByUserId: string | null
+  byteSize: number
+  status: FinanceStatement['status']
+  statusDetail: string | null
+  periodStart: string | null
+  periodEnd: string | null
+  summary: FinanceStatement['summary']
+  reconciliation: FinanceStatement['reconciliation']
+  parserFormat: FinanceStatement['parserFormat']
+  importedCount: number | null
+  createdAt: string
+  updatedAt: string
+}
+
+/**
+ * Present a statement row, leaving out its object key and hash.
+ * @param row - The row.
+ * @returns The view.
+ */
+export function presentFinanceStatement(row: FinanceStatement): FinanceStatementView {
+  return {
+    id: row.id,
+    accountId: row.accountId,
+    uploadedByUserId: row.uploadedByUserId,
+    byteSize: row.byteSize,
+    status: row.status,
+    statusDetail: row.statusDetail,
+    periodStart: row.periodStart,
+    periodEnd: row.periodEnd,
+    summary: row.summary,
+    reconciliation: row.reconciliation,
+    parserFormat: row.parserFormat,
+    importedCount: row.importedCount,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  }
+}
+
+/**
+ * A transaction as the API shows it. Amounts are integer paise. The
+ * fingerprint and the person who last edited it stay inside.
+ */
+export interface FinanceTransactionView {
+  id: string
+  accountId: string
+  statementId: string
+  memberId: string | null
+  postedOn: string
+  postedAt: string | null
+  description: string
+  merchant: string
+  amountMinor: number
+  direction: FinanceTransaction['direction']
+  reference: string | null
+  balanceMinor: number | null
+  isInternational: boolean
+  flags: FinanceTransaction['flags']
+  transferGroupId: string | null
+  categoryId: string | null
+  categorySource: FinanceTransaction['categorySource']
+  note: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/**
+ * Present a transaction row.
+ * @param row - The row.
+ * @returns The view.
+ */
+export function presentFinanceTransaction(row: FinanceTransaction): FinanceTransactionView {
+  return {
+    id: row.id,
+    accountId: row.accountId,
+    statementId: row.statementId,
+    memberId: row.memberId,
+    postedOn: row.postedOn,
+    postedAt: row.postedAt,
+    description: row.description,
+    merchant: row.merchant,
+    amountMinor: row.amountMinor,
+    direction: row.direction,
+    reference: row.reference,
+    balanceMinor: row.balanceMinor,
+    isInternational: row.isInternational,
+    flags: row.flags,
+    transferGroupId: row.transferGroupId,
+    categoryId: row.categoryId,
+    categorySource: row.categorySource,
+    note: row.note,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  }
+}
+
+/**
+ * A category as the API shows it.
+ */
+export interface FinanceCategoryView {
+  id: string
+  name: string
+  parentId: string | null
+  kind: FinanceCategory['kind']
+  isSystem: boolean
+  createdAt: string
+}
+
+/**
+ * Present a category row.
+ * @param row - The row.
+ * @returns The view.
+ */
+export function presentFinanceCategory(row: FinanceCategory): FinanceCategoryView {
+  return {
+    id: row.id,
+    name: row.name,
+    parentId: row.parentId,
+    kind: row.kind,
+    isSystem: row.isSystem,
+    createdAt: row.createdAt.toISOString(),
+  }
+}
+
+/**
+ * A rule as the API shows it; who made it stays inside.
+ */
+export interface FinanceRuleView {
+  id: string
+  pattern: string
+  patternType: FinanceRule['patternType']
+  categoryId: string
+  priority: number
+  source: FinanceRule['source']
+  createdAt: string
+}
+
+/**
+ * Present a rule row.
+ * @param row - The row.
+ * @returns The view.
+ */
+export function presentFinanceRule(row: FinanceRule): FinanceRuleView {
+  return {
+    id: row.id,
+    pattern: row.pattern,
+    patternType: row.patternType,
+    categoryId: row.categoryId,
+    priority: row.priority,
+    source: row.source,
+    createdAt: row.createdAt.toISOString(),
+  }
+}

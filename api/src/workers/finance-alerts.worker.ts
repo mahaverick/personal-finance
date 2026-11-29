@@ -1,0 +1,70 @@
+/**
+ * @file The Worker for the "finance-alerts" queue: runs the daily card-bill
+ * alert run that finance-alerts.job.ts schedules, one job at a time, since
+ * two runs at once would race for the same dedupe keys.
+ */
+import { UnrecoverableError, Worker, type Job } from 'bullmq'
+import { FINANCE_CARD_ALERTS_JOB } from '@/jobs/finance-alerts.job'
+import {
+  isTerminalFailure,
+  recordPermanentFailure,
+  reportFinalJobFailure,
+} from '@/jobs/job-failure.job'
+import { runCardAlerts } from '@/services/finance/card-alert.service'
+import { logger } from '@/services/logger.service'
+import { getQueueConnection } from '@/services/queue.service'
+import { redisKey } from '@/services/redis.service'
+
+/**
+ * Process one finance-alerts job.
+ * @param job - The job; only its name is read.
+ * @returns Resolves once every household has been evaluated.
+ * @throws {Error} When a household could not be evaluated or its notices queued, so BullMQ retries.
+ * @throws {UnrecoverableError} For a job name this worker has no handler for.
+ */
+async function processFinanceAlertsJob(job: Job): Promise<void> {
+  if (job.name !== FINANCE_CARD_ALERTS_JOB) {
+    throw new UnrecoverableError(`Unknown finance alerts job ${job.name}`)
+  }
+  const run = await runCardAlerts(new Date())
+  logger.info('Card alerts evaluated', { households: run.households })
+}
+
+/**
+ * Start the Worker for the finance-alerts queue, one run at a time. The
+ * 'failed' handler never rejects: a retryable failure logs a warning, and
+ * the last attempt calls `recordPermanentFailure`.
+ * @returns The running Worker instance (for graceful shutdown).
+ */
+export function startFinanceAlertsWorker(): Worker {
+  const worker = new Worker('finance-alerts', processFinanceAlertsJob, {
+    connection: getQueueConnection(),
+    prefix: redisKey('bull'),
+    concurrency: 1,
+    lockDuration: 60_000,
+  })
+
+  worker.on('completed', (job) => {
+    logger.info('Finance alerts job completed', { jobId: job.id, name: job.name })
+  })
+
+  worker.on('failed', (job, error) => {
+    const errorId = reportFinalJobFailure('finance-alerts', job, error)
+    if (job === undefined || !isTerminalFailure(job, error)) {
+      logger.warn('Finance alerts job failed', {
+        jobId: job?.id,
+        name: job?.name,
+        attempt: job?.attemptsMade,
+        error,
+      })
+      return
+    }
+    void recordPermanentFailure('finance-alerts', job, error, errorId)
+  })
+
+  worker.on('error', (error: unknown) => {
+    logger.error('Finance alerts worker error', { error })
+  })
+
+  return worker
+}

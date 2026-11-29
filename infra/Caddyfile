@@ -1,0 +1,33 @@
+# Edge for the household finance app: the only service that publishes ports.
+# SITE_ADDRESS is the public hostname (finance.example.com), which makes Caddy
+# fetch and renew a Let's Encrypt certificate itself (ports 80 and 443 must
+# reach it). For a *.localhost name Caddy issues from its own internal CA
+# instead, which is how infra/RUNBOOK.md's local rehearsal runs.
+{
+	admin off
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$SITE_ADDRESS} {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	# The API serves its own cache and security headers. flush_interval -1
+	# sends bytes as they arrive, which the notification stream (SSE) needs.
+	# No compression here: it would buffer that stream.
+	handle /api/* {
+		reverse_proxy api:4040 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy web:8080
+	}
+}

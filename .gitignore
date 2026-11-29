@@ -1,0 +1,10 @@
+**/.venv/
+*.pdf
+*.csv
+.env*
+!.env.example
+.superpowers/
+__pycache__/
+infra/.local/
+*.agekey
+age-key.txt

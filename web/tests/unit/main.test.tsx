@@ -1,0 +1,173 @@
+/**
+ * @file Mirrors main.tsx's boot sequence, StrictMode included, against a
+ * router tree of its own: main.tsx renders the real app router into the real
+ * `document` as an import side effect, so this suite cannot import it.
+ */
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+  type AnyRouter,
+} from '@tanstack/react-router'
+import { act, StrictMode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, describe, expect, it } from 'vite-plus/test'
+import { waitForTemplates } from '@/components/shared/pending-templates'
+import { ROUTER_DEFAULTS } from '@/router'
+import { settle } from '@/tests/fixtures/timing'
+import indexHtml from '../../index.html?raw'
+
+/** Every root `boot` created, unmounted after each test before the DOM is cleared. */
+const roots: Root[] = []
+
+/** Loads `router`, then renders it in StrictMode into `container`, as main.tsx does. */
+function boot(container: HTMLElement, router: AnyRouter) {
+  const root = createRoot(container)
+  roots.push(root)
+  return Promise.allSettled([router.load(), waitForTemplates()]).then(() => {
+    root.render(
+      <StrictMode>
+        <RouterProvider router={router as never} />
+      </StrictMode>
+    )
+  })
+}
+
+/** The app router's route-state options, applied to a small tree of its own. */
+function buildGatedRouter(gate: Promise<void>) {
+  const rootRoute = createRootRoute({ beforeLoad: () => gate })
+  const pageRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => <h1>Page</h1>,
+  })
+  return createRouter({
+    routeTree: rootRoute.addChildren([pageRoute]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    ...ROUTER_DEFAULTS,
+  })
+}
+
+/** `#root`'s static markup as index.html ships it. */
+const SHELL_MARKUP =
+  /<div id="root">([\s\S]*?)<\/div>\s*<script type="module"/.exec(indexHtml)?.[1] ?? ''
+
+/** A `#root` holding index.html's own shell markup. */
+function mountShellContainer(): HTMLElement {
+  const container = document.createElement('div')
+  container.id = 'root'
+  container.innerHTML = SHELL_MARKUP
+  document.body.appendChild(container)
+  return container
+}
+
+afterEach(() => {
+  act(() => {
+    for (const root of roots.splice(0)) root.unmount()
+  })
+  document.body.innerHTML = ''
+})
+
+describe('the boot sequence', () => {
+  it('keeps the shell on screen with no blank gap and no route pending screen until the first load resolves', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const router = buildGatedRouter(gate)
+    const container = mountShellContainer()
+
+    let sawEmpty = false
+    let sawPendingScreen = false
+    const observer = new MutationObserver((mutations) => {
+      if (container.innerHTML.trim() === '') sawEmpty = true
+      for (const mutation of mutations) {
+        mutation.addedNodes.forEach((node) => {
+          const isPendingScreen =
+            node instanceof HTMLElement &&
+            (node.matches('[role="status"][aria-label="Loading"]') ||
+              node.querySelector('[role="status"][aria-label="Loading"]') !== null)
+          if (isPendingScreen) sawPendingScreen = true
+        })
+      }
+    })
+    observer.observe(container, { childList: true, subtree: true })
+
+    const loaded = boot(container, router)
+
+    await act(async () => {
+      await settle(
+        500,
+        'past defaultPendingMs (300): a boot that rendered before the root load resolved would have replaced the shell or shown the pending screen by now'
+      )
+    })
+    expect(container.querySelector('.boot-shell')).not.toBeNull()
+    expect(SHELL_MARKUP).toContain('boot-shell')
+
+    release()
+    await act(async () => {
+      await loaded
+    })
+
+    observer.disconnect()
+    expect(sawEmpty).toBe(false)
+    expect(sawPendingScreen).toBe(false)
+    expect(container.querySelector('h1')?.textContent).toBe('Page')
+  })
+
+  it('does not run beforeLoad twice when the router mounts after load() has already resolved', async () => {
+    let calls = 0
+    const rootRoute = createRootRoute({
+      beforeLoad: () => {
+        calls += 1
+      },
+    })
+    const pageRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => <h1>Page</h1>,
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([pageRoute]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      ...ROUTER_DEFAULTS,
+    })
+    const container = mountShellContainer()
+
+    await act(async () => {
+      await boot(container, router)
+    })
+
+    expect(calls).toBe(1)
+    expect(container.querySelector('h1')?.textContent).toBe('Page')
+  })
+
+  it('renders the router-wide error screen when the first load itself fails', async () => {
+    const rootRoute = createRootRoute({
+      beforeLoad: () => {
+        throw new Error('boot exploded')
+      },
+    })
+    const pageRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => <h1>Page</h1>,
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([pageRoute]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      ...ROUTER_DEFAULTS,
+    })
+    const container = mountShellContainer()
+
+    await act(async () => {
+      await boot(container, router)
+    })
+
+    const alert = container.querySelector('[role="alert"]')
+    expect(alert).not.toBeNull()
+    expect(alert?.textContent).toContain('This page didn’t load')
+  })
+})

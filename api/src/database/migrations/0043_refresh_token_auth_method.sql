@@ -1,0 +1,2 @@
+ALTER TABLE "user_tokens" ADD COLUMN "auth_method" varchar(16);--> statement-breakpoint
+ALTER TABLE "user_tokens" ADD CONSTRAINT "user_tokens_auth_method_check" CHECK ("user_tokens"."auth_method" is null or ("user_tokens"."purpose" = 'refresh' and "user_tokens"."auth_method" in ('passkey', 'email_link', 'google')));

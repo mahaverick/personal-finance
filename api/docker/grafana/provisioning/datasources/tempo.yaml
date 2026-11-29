@@ -1,0 +1,27 @@
+# Provisions the Tempo data source on Grafana boot, so a fresh clone has trace
+# search at http://localhost:3110 with no setup. `editable: false` keeps the UI
+# from drifting it away from this file.
+apiVersion: 1
+datasources:
+  - name: Tempo
+    type: tempo
+    uid: tempo
+    access: proxy
+    url: http://tempo:3200
+    isDefault: true
+    editable: false
+    jsonData:
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: '-5m'
+        spanEndTimeShift: '5m'
+        # service.name (OTel resource attr) is indexed by Loki as the
+        # service_name label; trace_id arrives as structured metadata, so it
+        # must be a label-filter expression after the stream selector — the
+        # default body line-filter would never match. `$$` escapes Grafana's
+        # provisioning env-var expansion.
+        tags:
+          - key: service.name
+            value: service_name
+        customQuery: true
+        query: '{$${__tags}} | trace_id="$${__trace.traceId}"'

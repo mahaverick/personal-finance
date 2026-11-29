@@ -1,0 +1,169 @@
+# Production stack for the household finance app, on one VM.
+#
+#   cd infra && cp .env.example .env   # fill it in, see RUNBOOK.md
+#   docker compose -f compose.prod.yml up -d --build
+#
+# Standalone, not an overlay on api/docker-compose.yml: that file's infra
+# services are dev-only (anonymous Grafana, Mailpit, default credentials).
+# Build contexts are the sibling checkouts: ../api, ../web, ../parser.
+#
+# Only caddy publishes ports. postgres, redis, parser, api and web are
+# reachable only on the compose network. The BullMQ workers run inside the api
+# process (WORKER_ENABLED=true, worker-supervisor), so there is no worker
+# service. The boilerplate's `apex` staff console is left out: this app has no
+# use for it, and operator tasks run through psql or the API.
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  postgres:
+    <<: *restart
+    image: postgres:18
+    environment:
+      POSTGRES_USER: household
+      POSTGRES_DB: household
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes:
+      # Host directory on the encrypted volume (RUNBOOK: PGDATA_DIR). Mounted
+      # at the parent: postgres 18 keeps data in a versioned subdirectory.
+      - ${PGDATA_DIR:?set in .env}:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U household -d household']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    <<: *restart
+    image: redis:7.2-alpine
+    # The password is read from the environment by the shell and handed to
+    # redis as a config on stdin, so it is on no command line (ps, inspect).
+    user: redis
+    command:
+      - sh
+      - -c
+      - |
+        exec redis-server - --appendonly yes <<EOF
+        requirepass $$REDIS_PASSWORD
+        EOF
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set in .env}
+
+  # Statement PDFs are untrusted input: bounded, read-only, no capabilities,
+  # and no `ports:` ever. Only the api reaches it, by name, on the network.
+  parser:
+    <<: *restart
+    build: ../parser
+    mem_limit: 512m
+    cpus: 1.0
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  # Runs migrations once and exits; api waits for success.
+  migrate:
+    build: ../api
+    command: ['node', 'dist/database/migrate.js']
+    environment:
+      DATABASE_URL: postgres://household:${POSTGRES_PASSWORD}@postgres:5432/household
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # API plus its BullMQ workers (one process). Settings come from .env; what
+  # is set here is what the compose network and the edge dictate.
+  api:
+    <<: *restart
+    build: ../api
+    env_file: ${ENV_FILE:-.env}
+    environment:
+      APP_ENV: prod
+      NODE_ENV: production
+      APP_PORT: '4040'
+      DATABASE_URL: postgres://household:${POSTGRES_PASSWORD}@postgres:5432/household
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      PARSER_URL: http://parser:8000
+      WORKER_ENABLED: 'true'
+      # One proxy hop: caddy. "true" is refused by the api, a number is right.
+      TRUST_PROXY: '1'
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+      parser: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:4040/health']
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  web:
+    <<: *restart
+    build: ../web
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    environment:
+      API_UPSTREAM: http://api:4040
+    depends_on: [api]
+
+  # The one public service. CADDY_BIND/CADDY_HTTP_PORT/CADDY_HTTPS_PORT default
+  # to the real 0.0.0.0:80/443; the local rehearsal sets 127.0.0.1:8080/8443.
+  caddy:
+    <<: *restart
+    image: caddy:2-alpine
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set in .env}
+    ports:
+      - '${CADDY_BIND:-0.0.0.0}:${CADDY_HTTP_PORT:-80}:80'
+      - '${CADDY_BIND:-0.0.0.0}:${CADDY_HTTPS_PORT:-443}:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_started }
+
+  # Not started by `up`: run on a schedule (RUNBOOK) with
+  #   docker compose -f compose.prod.yml --profile tools run --rm backup
+  backup:
+    profiles: [tools]
+    build:
+      context: .
+      dockerfile: backup/Dockerfile
+    env_file: ${ENV_FILE:-.env}
+    environment:
+      PGHOST: postgres
+      PGUSER: household
+      PGDATABASE: household
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+volumes:
+  redis-data:
+  caddy-data:
+  caddy-config:

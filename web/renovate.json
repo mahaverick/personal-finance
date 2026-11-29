@@ -1,0 +1,89 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":semanticCommits", "helpers:pinGitHubActionDigests"],
+  "schedule": ["before 6am on monday"],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "labels": ["security"],
+    "minimumReleaseAge": null,
+    "schedule": ["at any time"]
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on the first day of the month"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track the explicit Corepack pin in the Dockerfile and README install instructions; no built-in manager sees a version inside a shell command or prose.",
+      "managerFilePatterns": ["/^Dockerfile$/", "/^README\\.md$/"],
+      "matchStrings": ["corepack@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "corepack",
+      "datasourceTemplate": "npm"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "tsc 6 and typescript-eslint's parser peer <6.1.0; Oxlint's type-aware engine bundles its own TS 7",
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<6.1.0"
+    },
+    {
+      "description": "Stay on the Node 26 LTS line until the next LTS move is made on purpose. Covers every Node version pin: the docker `node` image (Dockerfile), `.node-version` and `actions/setup-node`'s `node-version:` (node-version datasource, depName `node`).",
+      "matchDepNames": ["node"],
+      "allowedVersions": "<27"
+    },
+    {
+      "description": "nginx's odd minor versions are mainline releases. Keep the unprivileged image on the stable line (even minor), which is what its stable-alpine tag tracks.",
+      "matchDepNames": ["nginxinc/nginx-unprivileged"],
+      "allowedVersions": "/^\\d+\\.\\d*[02468]\\.\\d+-alpine$/"
+    },
+    {
+      "groupName": "dev tooling",
+      "matchPackageNames": [
+        "eslint",
+        "eslint-*",
+        "@eslint/*",
+        "typescript-eslint",
+        "vite-plus",
+        "@voidzero-dev/*",
+        "oxlint",
+        "oxlint-tsgolint",
+        "oxfmt",
+        "vitest",
+        "@vitest/*"
+      ]
+    },
+    { "groupName": "tanstack", "matchPackageNames": ["@tanstack/*"] },
+    { "groupName": "types", "matchPackageNames": ["@types/*"] },
+    {
+      "description": "Minor, patch and digest updates merge themselves once the required checks pass.",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "automerge": true,
+      "platformAutomerge": true
+    },
+    {
+      "description": "Majors always wait for a human.",
+      "matchUpdateTypes": ["major"],
+      "automerge": false
+    },
+    {
+      "description": "The pinned toolchain always waits for a human.",
+      "matchDepNames": ["node", "typescript"],
+      "automerge": false
+    },
+    {
+      "description": "posthog-js stays on the minor the analytics module was probed against (its `defaults` date, bot filter and replay masking hooks); a new minor waits for a human to re-run those probes. After the automerge rule, which it overrides.",
+      "matchPackageNames": ["posthog-js"],
+      "matchUpdateTypes": ["minor", "major"],
+      "automerge": false
+    },
+    {
+      "description": "shadcn renders the registry snapshot `pnpm ui:drift` compares against (scripts/ui-registry/manifest.json records its version), so a bump fails CI until someone runs `pnpm ui:drift:refresh` and reviews the snapshot's diff. After the automerge rule, which it overrides.",
+      "matchPackageNames": ["shadcn"],
+      "automerge": false
+    }
+  ]
+}
