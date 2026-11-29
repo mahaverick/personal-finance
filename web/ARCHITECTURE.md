@@ -1372,7 +1372,6 @@ because ...").
 
 | Path                                                                             | apex | expo |
 | -------------------------------------------------------------------------------- | ---- | ---- |
-| `.github/workflows/deploy.yml`                                                   | yes  | -    |
 | `docker/05-prepare.sh`                                                           | yes  | -    |
 | `docker/10-runtime-config.sh`                                                    | yes  | -    |
 | `docker/15-app-links.sh`                                                         | yes  | -    |

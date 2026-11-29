@@ -1,0 +1,7 @@
+#!/bin/sh
+# One commit message rule for the whole repo: api and web share a commitlint
+# config, so api's install runs it.
+set -e
+root=$(git rev-parse --show-toplevel)
+msg=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+cd "$root/api" && PATH="$PWD/node_modules/.bin:$PATH" commitlint --edit "$msg"

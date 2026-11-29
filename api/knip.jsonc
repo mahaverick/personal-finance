@@ -17,6 +17,9 @@
     "src/database/migrate.ts!",
     "src/scripts/*.ts!",
   ],
+  // Run by the repo root's .githooks/commit-msg and .github/workflows/pr-title.yml,
+  // both outside this package, so knip sees no use of it.
+  "ignoreDependencies": ["@commitlint/cli"],
   "project": ["src/**/*.ts!", "scripts/**", "tests/**/*.ts", "*.ts"],
   "ignoreFiles": [
     // Type declarations for the sibling .mjs: tsc reads them when a .ts file

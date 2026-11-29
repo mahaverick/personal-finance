@@ -638,10 +638,10 @@ What happens with each part missing:
 
 ## Deploying
 
-A push to `main` runs [`deploy.yml`](.github/workflows/deploy.yml): the CI
-gate, then an image build and push to the GitHub Container Registry (GHCR),
-then a `deploy` job. That job is a placeholder, because no deployment target
-has been chosen. The pipeline is in [Deploy](ARCHITECTURE.md#deploy).
+This monorepo carries no deploy workflow: production runs the images that
+`infra/compose.prod.yml` builds, as [infra/RUNBOOK.md](../infra/RUNBOOK.md)
+describes. The image pipeline the boilerplate shipped is in
+[Deploy](ARCHITECTURE.md#deploy).
 
 **Add protection rules to the `production` GitHub Environment** (Settings →
 Environments → `production`), at minimum required reviewers, before replacing
