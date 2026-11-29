@@ -46,7 +46,7 @@ const RULES: readonly (readonly [category: string, pattern: string])[] = [
   ['Personal care', 'SALON|URBANCLAP'],
   ['Cash withdrawal', String.raw`\bATW\b`],
   ['Investments', 'ZERODHA|INDIANCLEARINGCORP'],
-  ['Loan EMI', String.raw`LOANCOLLECTION|\bEMI\b`],
+  ['Loan EMI', String.raw`LOANCOLLECTION|(?:\b|_)EMI(?:\b|_)`],
 ]
 
 /**

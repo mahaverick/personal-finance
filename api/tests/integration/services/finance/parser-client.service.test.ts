@@ -95,6 +95,14 @@ describe('parseStatement', () => {
     })
   })
 
+  it('accepts an IDFC savings result', async () => {
+    answerWith(200, { ...RESULT, format: 'idfc_savings' })
+
+    const outcome = await parseStatement(REQUEST, { baseUrl })
+
+    expect(outcome.kind).toBe('parsed')
+  })
+
   it('fills the optional line fields the parser may leave out', async () => {
     const [line] = RESULT.transactions
     answerWith(200, {

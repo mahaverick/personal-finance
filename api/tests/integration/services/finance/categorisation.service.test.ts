@@ -187,6 +187,13 @@ describe('categoriseTransactions by rule', () => {
     expect(result).toEqual({ byRule: 1, byAi: 0, left: 0 })
   })
 
+  it('PPR000000000001_EMI_05-01-2026_TEST HOLDER → Loan EMI', async () => {
+    const home = await homeOf()
+    const id = await addLine(home, 'PPR000000000001_EMI_05-01-2026_TEST HOLDER')
+    await categoriseTransactions(home.tenantId, [id])
+    expect(await nameOf(id)).toBe('Loan EMI')
+  })
+
   it('EC RENTBAKU AZN → Travel', async () => {
     const home = await homeOf()
     const id = await addLine(home, 'EC RENTBAKU AZN')

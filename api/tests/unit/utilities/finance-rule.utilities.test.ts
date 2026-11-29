@@ -88,11 +88,28 @@ describe('the seed rules on look-alike merchants', () => {
   )
 })
 
+/**
+ * Split a pattern at its top-level `|`, leaving a group's own alternatives whole.
+ * @param pattern - The regex source.
+ * @returns The top-level alternatives.
+ */
+function topLevelAlternatives(pattern: string): string[] {
+  const parts: string[] = ['']
+  let depth = 0
+  for (const char of pattern) {
+    if (char === '(') depth += 1
+    if (char === ')') depth -= 1
+    if (char === '|' && depth === 0) parts.push('')
+    else parts[parts.length - 1] += char
+  }
+  return parts
+}
+
 describe('rulePatternProblem', () => {
   it('accepts every seed rule', () => {
     // Seed patterns are trusted and longer than a person may type, so each alternative is checked.
     for (const rule of DEFAULT_RULES) {
-      for (const alternative of rule.pattern.split('|')) {
+      for (const alternative of topLevelAlternatives(rule.pattern)) {
         expect(rulePatternProblem(rule.patternType, alternative, 'seed')).toBeNull()
       }
     }

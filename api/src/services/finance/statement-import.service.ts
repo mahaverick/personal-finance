@@ -173,15 +173,19 @@ function daysBetween(from: string, to: string): number {
  * after it ends and its billing period ends at most 35 days later, so a
  * missing month breaks the chain instead of failing it.
  */
-const CHAIN_RULES: Record<ParseResult['format'], ChainRule> = {
-  hdfc_savings: {
-    opening: 'opening_minor',
-    closing: 'closing_minor',
-    touches: (earlier, later) => {
-      const days = daysBetween(earlier.end, later.start)
-      return days >= 1 && days <= 2
-    },
+const SAVINGS_CHAIN_RULE: ChainRule = {
+  opening: 'opening_minor',
+  closing: 'closing_minor',
+  touches: (earlier, later) => {
+    const days = daysBetween(earlier.end, later.start)
+    return days >= 1 && days <= 2
   },
+}
+
+const CHAIN_RULES: Record<ParseResult['format'], ChainRule> = {
+  hdfc_savings: SAVINGS_CHAIN_RULE,
+  idfc_savings: SAVINGS_CHAIN_RULE,
+  axis_savings: SAVINGS_CHAIN_RULE,
   hdfc_credit_card: {
     opening: 'previous_dues_minor',
     closing: 'total_due_minor',
