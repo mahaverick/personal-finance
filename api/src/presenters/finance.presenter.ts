@@ -139,6 +139,7 @@ export interface FinanceTransactionView {
   isInternational: boolean
   flags: FinanceTransaction['flags']
   transferGroupId: string | null
+  notTransfer: boolean
   categoryId: string | null
   categorySource: FinanceTransaction['categorySource']
   note: string | null
@@ -168,6 +169,7 @@ export function presentFinanceTransaction(row: FinanceTransaction): FinanceTrans
     isInternational: row.isInternational,
     flags: row.flags,
     transferGroupId: row.transferGroupId,
+    notTransfer: row.notTransfer,
     categoryId: row.categoryId,
     categorySource: row.categorySource,
     note: row.note,

@@ -76,6 +76,8 @@ export interface FinanceTransaction {
   isInternational: boolean
   flags: FinanceTransactionFlag[]
   transferGroupId: string | null
+  /** A person said this line is not a transfer; it is never paired again. */
+  notTransfer: boolean
   categoryId: string | null
   categorySource: 'rule' | 'ai' | 'user' | null
   note: string | null

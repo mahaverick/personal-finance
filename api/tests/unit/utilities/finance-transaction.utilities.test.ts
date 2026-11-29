@@ -11,6 +11,7 @@ import {
   isPersonToPersonLine,
   normaliseMerchant,
   normaliseTime,
+  savingsLineFlags,
   transactionFingerprint,
 } from '@/utilities/finance-transaction.utilities'
 
@@ -114,5 +115,43 @@ describe('cardLineFlags', () => {
     ['PAYMENT RECEIVED THANK YOU', 'credit', []],
   ] as const)('%s (%s) → %j', (description, direction, flags) => {
     expect(cardLineFlags(description, direction)).toEqual(flags)
+  })
+})
+
+describe('savingsLineFlags', () => {
+  it.each([
+    ['MONTHLY SAVINGS INTEREST CREDIT', 'credit', ['interest']],
+    ['MONTHLY INTEREST CREDIT', 'credit', ['interest']],
+    ['SB:123456789012345:Int.Pd:01-01-2026 to 31- 03-2026', 'credit', ['interest']],
+    ['INTERESTPAIDTILL31-MAR-2026', 'credit', ['interest']],
+    ['INTEREST PAID TILL 30-JUN-2026', 'credit', ['interest']],
+    ['Charge:Annual Debit Card charges/Inv1234567890123456/01 -APR-2026/', 'debit', ['fee']],
+    [
+      'CGST on Charge:Annual Debit Card charges/Inv1234567890123456/01 -APR-2026/',
+      'debit',
+      ['fee'],
+    ],
+    [
+      'SGST on Charge:Annual Debit Card charges/Inv1234567890123456/01 -APR-2026/',
+      'debit',
+      ['fee'],
+    ],
+    [
+      'IGST on Charge:Annual Debit Card charges/Inv1234567890123456/01 -APR-2026/',
+      'debit',
+      ['fee'],
+    ],
+    ['Dr Card Charges GST ANNUAL 4321XXXXXXXX1234', 'debit', ['fee']],
+    ['ATMFEESINTLW/DINCLST123456-EPR1234 123456789', 'debit', ['fee']],
+    ['OCTDEC25INSTAALERTCHG1SMS-EPR12345678 12345', 'debit', ['fee']],
+    ['123456BTT12345DPO1234567890123CGST', 'debit', ['fee']],
+    ['123456BTT12345DPO1234567890123SGST', 'debit', ['fee']],
+    ['MONTHLY INTEREST CREDIT', 'debit', []],
+    ['Charge:Annual Debit Card charges', 'credit', []],
+    ['UPI-INTEREST CAFE-cafe@okbank-HDFC0001234-512345678901-UPI', 'debit', []],
+    ['NEFT CR-ACME0001234-ACME PAYROLL-SALARY', 'credit', []],
+    ['IMPS-612345678901-RAVI RAO-SBIN0001234-XXXXXXXX5678', 'debit', []],
+  ] as const)('%s (%s) → %j', (description, direction, flags) => {
+    expect(savingsLineFlags(description, direction)).toEqual(flags)
   })
 })

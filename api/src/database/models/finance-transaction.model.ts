@@ -95,6 +95,11 @@ export const financeTransactionModel = pgTable(
      */
     transferGroupId: varchar('transfer_group_id', { length: 36 }),
     /**
+     * A person said this line is not a transfer: matching never pairs it or
+     * flags it as one again.
+     */
+    notTransfer: boolean('not_transfer').notNull().default(false),
+    /**
      * The category; null until a rule, the AI or a person sets one.
      */
     categoryId: varchar('category_id', { length: 36 }).references(() => financeCategoryModel.id),

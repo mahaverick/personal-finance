@@ -5,7 +5,8 @@
  * amount within three days share a transfer group, as do a debit and a credit
  * of the same amount in two other accounts; a savings debit that names a card,
  * or a card credit that says it pays the bill, is still flagged when it has
- * no partner yet, and pairs once the other statement arrives. A pass is idempotent and holds the household's matching
+ * no partner yet, and pairs once the other statement arrives. Interest, fees
+ * and the lines a person said are not transfers never take part. A pass is idempotent and holds the household's matching
  * lock, so two imports at once never link one row into two groups.
  */
 import { randomUUID } from 'node:crypto'

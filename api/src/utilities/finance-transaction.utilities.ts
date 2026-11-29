@@ -296,3 +296,46 @@ export function cardLineFlags(
   if (INTEREST.test(description)) return ['interest']
   return []
 }
+
+/**
+ * Savings interest as each bank prints the credit: IDFC FIRST's monthly
+ * credit, Axis's `Int.Pd:` period and HDFC's `INTEREST PAID TILL`, which its
+ * statement may print without spaces.
+ */
+const SAVINGS_INTEREST: readonly RegExp[] = [
+  /^MONTHLY (?:SAVINGS )?INTEREST CREDIT\b/i,
+  /:INT\.PD:/i,
+  /^INTEREST\s*PAID\s*TILL/i,
+]
+
+/**
+ * Savings-account charges as each bank prints the debit: IDFC FIRST's
+ * `Charge:` line and the GST on it, Axis's debit card charges, and HDFC's ATM
+ * fee, alert charge and the GST lines that end in the tax's name.
+ */
+const SAVINGS_FEES: readonly RegExp[] = [
+  /^(?:[CSI]GST ON )?CHARGE:/i,
+  /^DR CARD CHARGES\b/i,
+  /^ATM\s*FEES/i,
+  /INSTA\s*ALERT\s*CHG/i,
+  /^\d+BTT\d+DPO\d+[CSI]GST$/i,
+]
+
+/**
+ * The marks a savings line carries: the bank's interest credit is interest
+ * and its own charges are fees, so neither reads as a transfer between the
+ * household's accounts.
+ * @param description - The line's description as printed.
+ * @param direction - Which way the money moved.
+ * @returns The flags, possibly none.
+ */
+export function savingsLineFlags(
+  description: string,
+  direction: FinanceTransactionDirection
+): FinanceTransactionFlag[] {
+  const text = description.trim()
+  if (direction === 'credit') {
+    return SAVINGS_INTEREST.some((pattern) => pattern.test(text)) ? ['interest'] : []
+  }
+  return SAVINGS_FEES.some((pattern) => pattern.test(text)) ? ['fee'] : []
+}

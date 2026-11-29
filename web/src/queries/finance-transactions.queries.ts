@@ -6,12 +6,16 @@ import type { ApiSuccess } from '@/types/api.types'
 import type { FinanceCategory, FinanceTransaction } from '@/types/finance.types'
 import type { ListRequest } from '@/types/list.types'
 
-/** What `PATCH /finance/transactions/:id` takes: only what changed. A rule needs a category. */
+/**
+ * What `PATCH /finance/transactions/:id` takes: only what changed. A rule needs
+ * a category; `notTransfer` unlinks a transfer and its pair for good.
+ */
 export interface UpdateTransactionBody {
   categoryId?: string
   memberId?: string | null
   note?: string | null
   createRule?: { pattern: string }
+  notTransfer?: true
 }
 
 /**

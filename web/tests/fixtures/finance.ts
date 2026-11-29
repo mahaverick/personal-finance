@@ -174,6 +174,7 @@ function testTransaction(
     isInternational: false,
     flags: [],
     transferGroupId: null,
+    notTransfer: false,
     categoryId: null,
     categorySource: null,
     note: null,

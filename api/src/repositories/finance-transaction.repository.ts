@@ -250,6 +250,55 @@ export class FinanceTransactionRepository {
   }
 
   /**
+   * Say a line is not a transfer: it leaves its group, loses the `transfer`
+   * and `card_payment` flags, and matching skips it from then on. The other
+   * rows of its group are released as `clearOrphanedGroups` releases a
+   * survivor (a card's bill-payment credit keeps `transfer`, never being
+   * income) and may pair again with their real match. Categories are left to
+   * the next categorising pass.
+   * @param tenantId - The household.
+   * @param id - The line.
+   * @param groupId - Its transfer group, or null.
+   * @param userId - The person editing.
+   * @param executor - The transaction, holding the matching lock.
+   * @returns The ids of the rows changed, the line first.
+   */
+  async markNotTransfer(
+    tenantId: string,
+    id: string,
+    groupId: string | null,
+    userId: string,
+    executor: DbExecutor
+  ): Promise<string[]> {
+    await executor.execute(sql`
+      update finance_transactions
+      set transfer_group_id = null,
+          not_transfer = true,
+          flags = array_remove(array_remove(flags, 'transfer'), 'card_payment'),
+          updated_by_user_id = ${userId},
+          updated_at = now()
+      where tenant_id = ${tenantId} and id = ${id}`)
+    if (groupId === null) return [id]
+    const partners = await executor.execute<{ id: string }>(sql`
+      update finance_transactions t
+      set transfer_group_id = null,
+          flags = case
+            when t.direction = 'credit'
+              and replace(t.merchant, ' ', '') like any(${billCreditLikes()})
+              and exists (
+                select 1 from finance_accounts ca
+                where ca.tenant_id = t.tenant_id and ca.id = t.account_id and ca.kind = 'credit_card'
+              )
+              then array_remove(t.flags, 'card_payment')
+            else array_remove(array_remove(t.flags, 'transfer'), 'card_payment')
+          end,
+          updated_at = now()
+      where t.tenant_id = ${tenantId} and t.transfer_group_id = ${groupId} and t.id <> ${id}
+      returning t.id`)
+    return [id, ...partners.map((row) => row.id)]
+  }
+
+  /**
    * The rows categorising may decide: every one of the household whose
    * category a person did not set, or just those of `ids`.
    * @param tenantId - The household.
@@ -495,7 +544,8 @@ export class FinanceTransactionRepository {
   }
 
   /**
-   * The rows in no transfer group that can take part in a match: every one
+   * The rows in no transfer group that can take part in a match, leaving out
+   * interest, fees and the lines a person said are not transfers: every one
    * when `seedIds` is undefined, else the seeds and the rows of the same
    * amount within `maxDays` of one of them. Each comes with its account's
    * kind and the savings account a card pays from.
@@ -543,7 +593,9 @@ export class FinanceTransactionRepository {
              a.pays_from_account_id as "paysFromAccountId"
       from finance_transactions t
       join finance_accounts a on a.id = t.account_id and a.tenant_id = t.tenant_id
-      where t.tenant_id = ${tenantId} and t.transfer_group_id is null and a.deleted_at is null ${near}
+      where t.tenant_id = ${tenantId} and t.transfer_group_id is null and a.deleted_at is null
+        and not t.not_transfer
+        and not (t.flags && array['interest', 'fee']::text[]) ${near}
       order by t.posted_on, t.id`)
     return [...rows]
   }
@@ -575,7 +627,8 @@ export class FinanceTransactionRepository {
         and(
           eq(transaction.tenantId, tenantId),
           inArray(transaction.id, rowIds),
-          isNull(transaction.transferGroupId)
+          isNull(transaction.transferGroupId),
+          eq(transaction.notTransfer, false)
         )
       )
       .returning({ id: transaction.id })
@@ -583,7 +636,8 @@ export class FinanceTransactionRepository {
   }
 
   /**
-   * Add flags to rows without grouping them.
+   * Add flags to rows without grouping them, never to a line a person said
+   * is not a transfer.
    * @param tenantId - The household.
    * @param rowIds - The rows.
    * @param flags - The flags to add.
@@ -602,7 +656,13 @@ export class FinanceTransactionRepository {
         flags: sql`(select array(select distinct f from unnest(${transaction.flags} || ${flagArray(flags)}) f))`,
         updatedAt: sql`now()`,
       })
-      .where(and(eq(transaction.tenantId, tenantId), inArray(transaction.id, rowIds)))
+      .where(
+        and(
+          eq(transaction.tenantId, tenantId),
+          inArray(transaction.id, rowIds),
+          eq(transaction.notTransfer, false)
+        )
+      )
   }
 
   /**

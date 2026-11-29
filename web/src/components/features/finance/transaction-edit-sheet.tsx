@@ -52,7 +52,19 @@ function bodyFor(
   if (member !== transaction.memberId) body.memberId = member
   const note = value.note === '' ? null : value.note
   if (note !== transaction.note) body.note = note
+  if (value.notTransfer && isTransfer(transaction)) body.notTransfer = true
   return Object.keys(body).length === 0 ? null : body
+}
+
+/** Whether the line is counted as a transfer, so a person may say it is not. */
+function isTransfer(transaction: FinanceTransaction): boolean {
+  return transaction.flags.includes('transfer')
+}
+
+/** The toast after a save: what the edit did beyond saving. */
+function savedMessage(body: UpdateTransactionBody): string {
+  if (body.notTransfer === true) return 'Saved. It counts as spending or income again.'
+  return body.createRule === undefined ? 'Transaction saved.' : 'Saved, and the rule is on.'
 }
 
 /** The category select's choices; an uncategorised line may stay so. */
@@ -91,11 +103,13 @@ function TransactionEditForm({
   const update = useUpdateTransaction(slug)
   const serverErrors = useServerErrors()
   const categoryHintId = useId()
+  const notTransferHintId = useId()
   const defaultValues: z.input<typeof editFinanceTransactionSchema> = {
     categoryId: transaction.categoryId ?? NONE_VALUE,
     memberId: transaction.memberId ?? JOINT_VALUE,
     note: transaction.note ?? '',
     makeRule: false,
+    notTransfer: false,
   }
   const form = useForm({
     defaultValues,
@@ -109,9 +123,7 @@ function TransactionEditForm({
       }
       try {
         await update.mutateAsync({ id: transaction.id, body })
-        toast.success(
-          body.createRule === undefined ? 'Transaction saved.' : 'Saved, and the rule is on.'
-        )
+        toast.success(savedMessage(body))
         onDone()
       } catch (error) {
         serverErrors.capture(error)
@@ -163,6 +175,28 @@ function TransactionEditForm({
           )
         }
       </form.Subscribe>
+      {isTransfer(transaction) && (
+        <FormField form={form} name="notTransfer">
+          {(field) => (
+            <FormItem className="flex items-start gap-2">
+              <FormControl>
+                <Checkbox
+                  checked={field.state.value === true}
+                  aria-describedby={notTransferHintId}
+                  onCheckedChange={(checked) => field.handleChange(checked === true)}
+                />
+              </FormControl>
+              <div className="grid gap-1">
+                <FormLabel className="font-normal">Not a transfer</FormLabel>
+                <FormDescription id={notTransferHintId}>
+                  Splits this line from the one it was paired with. It counts as spending or income
+                  again and is never paired again.
+                </FormDescription>
+              </div>
+            </FormItem>
+          )}
+        </FormField>
+      )}
       <FormField form={form} name="memberId">
         {(field) => (
           <FormItem>
@@ -212,7 +246,8 @@ function TransactionEditForm({
 /**
  * The sheet to change one transaction's category, person and note. A category
  * can also become a rule for the merchant (a "contains" match), which files
- * other lines the same way. Only what changed is sent. The merchant, text and
+ * other lines the same way. A transfer can be marked as not one, which splits
+ * its pair for good. Only what changed is sent. The merchant, text and
  * note are masked, since they can name people.
  */
 export function TransactionEditSheet({

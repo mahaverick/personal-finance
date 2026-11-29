@@ -19,6 +19,7 @@ import { FinanceTransactionRepository } from '@/repositories/finance-transaction
 import { TenantRepository } from '@/repositories/tenant.repository'
 import { UserMembershipRepository } from '@/repositories/user-membership.repository'
 import { sql } from '@/services/database.service'
+import { matchTransfers } from '@/services/finance/transfer-matching.service'
 import { normaliseMerchant } from '@/utilities/finance-transaction.utilities'
 import { truncateAuditLogs } from '../../helpers/audit-log'
 import { createTrackedUser, deleteTrackedUsers } from '../../helpers/platform-users'
@@ -524,6 +525,152 @@ describe('PATCH /finance/transactions/:id', () => {
 
     for (const body of bodies) {
       const response = await write('patch', h.tenant, h.token, `/transactions/${id}`, body)
+      expect(response.status).toBe(400)
+    }
+  })
+
+  it('notTransfer splits a pair, bars the line from pairing, frees its partner and decides categories again', async () => {
+    const h = await home()
+    const transfers = await categoryId(h, 'Transfers')
+    const groceries = await categoryId(h, 'Groceries')
+    const debit = await addLine(h, 'ZZQ OUTGOING LINE', { flags: ['transfer'] })
+    const credit = await addLine(h, 'ZZQ INCOMING LINE', { account: 'other', flags: ['transfer'] })
+    const group = randomUUID()
+    await sql`update finance_transactions set transfer_group_id = ${group}, direction = 'credit',
+      category_id = ${transfers}, category_source = 'rule' where id = ${credit}`
+    await sql`update finance_transactions set transfer_group_id = ${group},
+      category_id = ${groceries}, category_source = 'user' where id = ${debit}`
+
+    const response = await write('patch', h.tenant, h.token, `/transactions/${credit}`, {
+      notTransfer: true,
+    })
+    await matchTransfers(h.tenant.id)
+
+    expect(response.status).toBe(200)
+    const view = (response.body as Envelope<FinanceTransactionView>).data
+    expect(view.notTransfer).toBe(true)
+    expect(view.transferGroupId).toBeNull()
+    const rows = await sql<
+      {
+        id: string
+        group: string | null
+        flags: string[]
+        notTransfer: boolean
+        category: string | null
+      }[]
+    >`select id, transfer_group_id as "group", flags, not_transfer as "notTransfer", category_id as category
+      from finance_transactions where id in (${debit}, ${credit})`
+    const byId = new Map(rows.map((row) => [row.id, row]))
+    expect(byId.get(debit)).toMatchObject({
+      group: null,
+      flags: [],
+      notTransfer: false,
+      category: groceries,
+    })
+    expect(byId.get(credit)).toMatchObject({ group: null, flags: [], notTransfer: true })
+    expect(byId.get(credit)?.category).not.toBe(transfers)
+    const audit = await sql<{ metadata: unknown }[]>`
+      select metadata from audit_logs
+      where tenant_id = ${h.tenant.id} and action = 'finance.transaction_updated'`
+    expect(audit.map((row) => row.metadata)).toEqual([
+      { changed: ['notTransfer'], ruleCreated: false },
+    ])
+  })
+
+  it('notTransfer on an unpaired card payment clears its flags, and a repeat changes nothing', async () => {
+    const h = await home()
+    const id = await addLine(h, 'IB BILLPAY DR-HDFCVI-123456', {
+      flags: ['transfer', 'card_payment'],
+    })
+
+    const first = await write('patch', h.tenant, h.token, `/transactions/${id}`, {
+      notTransfer: true,
+    })
+    await matchTransfers(h.tenant.id)
+    const again = await write('patch', h.tenant, h.token, `/transactions/${id}`, {
+      notTransfer: true,
+    })
+
+    expect(first.status).toBe(200)
+    expect(again.status).toBe(200)
+    const [row] = await sql<{ flags: string[]; notTransfer: boolean }[]>`
+      select flags, not_transfer as "notTransfer" from finance_transactions where id = ${id}`
+    expect(row).toEqual({ flags: [], notTransfer: true })
+    const audit = await sql<{ id: string }[]>`
+      select id from audit_logs
+      where tenant_id = ${h.tenant.id} and action = 'finance.transaction_updated'`
+    expect(audit).toHaveLength(1)
+  })
+
+  it('notTransfer leaves a card bill credit partner as a transfer that pairs with its real payment', async () => {
+    const h = await home()
+    const [card] = await sql<{ id: string }[]>`
+      insert into finance_accounts (tenant_id, institution, kind, name, number_mask)
+      values (${h.tenant.id}, 'hdfc', 'credit_card', 'Card', '9999') returning id`
+    const [cardStatement] = await sql<{ id: string }[]>`
+      insert into finance_statements (tenant_id, account_id, file_key, file_sha256, byte_size, status)
+      values (${h.tenant.id}, ${card?.id ?? ''}, ${`k/${randomUUID()}`}, ${randomUUID().replaceAll('-', '').repeat(2)}, 1, 'imported')
+      returning id`
+    const debit = await addLine(h, 'ZZQ SHOP PURCHASE', {
+      flags: ['transfer'],
+      amountMinor: 50_000,
+    })
+    const [billCredit] = await sql<{ id: string }[]>`
+      insert into finance_transactions (tenant_id, account_id, statement_id, posted_on, description, merchant, amount_minor, direction, fingerprint, flags)
+      values (${h.tenant.id}, ${card?.id ?? ''}, ${cardStatement?.id ?? ''}, '2026-01-05', 'CREDIT CARD PAYMENT NETBANKING',
+              ${normaliseMerchant('CREDIT CARD PAYMENT NETBANKING')}, 50000, 'credit', ${randomUUID().replaceAll('-', '').repeat(2)}, ${['transfer']}::text[])
+      returning id`
+    const group = randomUUID()
+    await sql`update finance_transactions set transfer_group_id = ${group}
+      where id in (${debit}, ${billCredit?.id ?? ''})`
+
+    const response = await write('patch', h.tenant, h.token, `/transactions/${debit}`, {
+      notTransfer: true,
+    })
+
+    expect(response.status).toBe(200)
+    const [row] = await sql<{ group: string | null; flags: string[]; notTransfer: boolean }[]>`
+      select transfer_group_id as "group", flags, not_transfer as "notTransfer"
+      from finance_transactions where id = ${billCredit?.id ?? ''}`
+    expect(row).toEqual({ group: null, flags: ['transfer'], notTransfer: false })
+
+    const realPayment = await addLine(h, 'IB BILLPAY DR-HDFCVI-123456', { amountMinor: 50_000 })
+    await matchTransfers(h.tenant.id, [realPayment])
+    const paired = await sql<{ group: string | null }[]>`
+      select transfer_group_id as "group" from finance_transactions
+      where id in (${realPayment}, ${billCredit?.id ?? ''})`
+    expect(paired[0]?.group).not.toBeNull()
+    expect(paired[0]?.group).toBe(paired[1]?.group)
+  })
+
+  it('notTransfer on a line that is not a transfer changes nothing', async () => {
+    const h = await home()
+    const dining = await categoryId(h, 'Groceries')
+    const id = await addLine(h, 'ZZQ CAFE')
+    await sql`update finance_transactions set category_id = ${dining}, category_source = 'ai' where id = ${id}`
+
+    const response = await write('patch', h.tenant, h.token, `/transactions/${id}`, {
+      notTransfer: true,
+    })
+
+    expect(response.status).toBe(200)
+    const [row] = await sql<{ notTransfer: boolean; category: string | null }[]>`
+      select not_transfer as "notTransfer", category_id as category
+      from finance_transactions where id = ${id}`
+    expect(row).toEqual({ notTransfer: false, category: dining })
+    const audit = await sql<{ id: string }[]>`
+      select id from audit_logs
+      where tenant_id = ${h.tenant.id} and action = 'finance.transaction_updated'`
+    expect(audit).toHaveLength(0)
+  })
+
+  it('refuses notTransfer other than true', async () => {
+    const h = await home()
+    const id = await addLine(h, 'ZZQ LINE', { flags: ['transfer'] })
+    for (const value of [false, 'yes', null]) {
+      const response = await write('patch', h.tenant, h.token, `/transactions/${id}`, {
+        notTransfer: value,
+      })
       expect(response.status).toBe(400)
     }
   })

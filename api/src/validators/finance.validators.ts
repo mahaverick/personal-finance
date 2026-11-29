@@ -242,8 +242,8 @@ export type TransactionListQuery = z.output<typeof transactionListSchema>
 
 /**
  * `PATCH /finance/transactions/:id`: a category (alone or with a rule saved
- * from the merchant text), a person (null for none) or a note (null or empty
- * to clear it).
+ * from the merchant text), a person (null for none), a note (null or empty
+ * to clear it), or `notTransfer: true` to say the line is not a transfer.
  */
 export const updateFinanceTransactionSchema = z
   .strictObject({
@@ -265,6 +265,7 @@ export const updateFinanceTransactionSchema = z
         pattern: z.string().max(PATTERN_INPUT_MAX_LENGTH, RULE_PATTERN_INVALID_MESSAGE),
       })
       .optional(),
+    notTransfer: z.literal(true).optional(),
   })
   .superRefine((body, context) => {
     if (Object.values(body).every((value) => value === undefined)) {
