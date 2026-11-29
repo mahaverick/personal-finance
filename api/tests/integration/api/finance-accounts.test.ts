@@ -350,6 +350,35 @@ describe('finance accounts', () => {
     }
   })
 
+  it('creates an Axis savings account with its statement format', async () => {
+    const { token, tenant } = await household()
+
+    const created = await createAccount(tenant, token, {
+      institution: 'axis',
+      kind: 'savings',
+      name: 'Axis Savings',
+      statementFormat: 'axis_savings',
+    })
+
+    expect(created.status).toBe(201)
+    expect(accountOf(created)).toMatchObject({
+      institution: 'axis',
+      statementFormat: 'axis_savings',
+    })
+  })
+
+  it('refuses a statement format from another institution', async () => {
+    const { token, tenant } = await household()
+
+    const refused = await createAccount(tenant, token, {
+      institution: 'hdfc',
+      statementFormat: 'idfc_savings',
+    })
+
+    expect(refused.status).toBe(400)
+    expect(envelope<null>(refused).errors).toHaveProperty('statementFormat')
+  })
+
   it('rejects a number longer than four digits and a mismatched statement format', async () => {
     const { token, tenant } = await household()
 

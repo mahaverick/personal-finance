@@ -41,7 +41,12 @@ export type FinanceAccountKind = (typeof FINANCE_ACCOUNT_KINDS)[number]
  * The statement layouts a parser exists for. An account with none is tracked
  * by hand.
  */
-export const FINANCE_STATEMENT_FORMATS = ['hdfc_savings', 'hdfc_credit_card'] as const
+export const FINANCE_STATEMENT_FORMATS = [
+  'hdfc_savings',
+  'hdfc_credit_card',
+  'idfc_savings',
+  'axis_savings',
+] as const
 
 /**
  * One of `FINANCE_STATEMENT_FORMATS`.
@@ -54,6 +59,8 @@ export type FinanceStatementFormat = (typeof FINANCE_STATEMENT_FORMATS)[number]
 export const STATEMENT_FORMAT_ACCOUNTS = {
   hdfc_savings: { institution: 'hdfc', kind: 'savings' },
   hdfc_credit_card: { institution: 'hdfc', kind: 'credit_card' },
+  idfc_savings: { institution: 'idfc_first', kind: 'savings' },
+  axis_savings: { institution: 'axis', kind: 'savings' },
 } as const satisfies Record<
   FinanceStatementFormat,
   { institution: FinanceInstitution; kind: FinanceAccountKind }

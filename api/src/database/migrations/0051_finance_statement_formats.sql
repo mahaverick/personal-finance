@@ -1,0 +1,4 @@
+ALTER TABLE "finance_accounts" DROP CONSTRAINT "finance_accounts_statement_format_check";--> statement-breakpoint
+ALTER TABLE "finance_statements" DROP CONSTRAINT "finance_statements_parser_format_check";--> statement-breakpoint
+ALTER TABLE "finance_accounts" ADD CONSTRAINT "finance_accounts_statement_format_check" CHECK ("finance_accounts"."statement_format" is null or "finance_accounts"."statement_format" in ('hdfc_savings', 'hdfc_credit_card', 'idfc_savings', 'axis_savings'));--> statement-breakpoint
+ALTER TABLE "finance_statements" ADD CONSTRAINT "finance_statements_parser_format_check" CHECK ("finance_statements"."parser_format" is null or "finance_statements"."parser_format" in ('hdfc_savings', 'hdfc_credit_card', 'idfc_savings', 'axis_savings'));

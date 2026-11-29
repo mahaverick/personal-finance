@@ -14,8 +14,8 @@ account's balance.
 | `infra/` | Production compose file, Caddy, backups and the runbook (`infra/RUNBOOK.md`). |
 | `scripts/` | `backfill.py` uploads statement PDFs through the API and waits for each import. |
 
-Supported statements today are HDFC Bank savings and HDFC credit cards. Each format is a
-module in `parser/app/formats/`.
+Supported statements today are HDFC Bank savings, HDFC credit cards, IDFC FIRST Bank
+savings and Axis Bank savings. Each format is a module in `parser/app/formats/`.
 
 ## Privacy
 

@@ -123,8 +123,11 @@ import { build } from 'vite'
  * 2026-11-29: 605,200 -> 605,220 (18 B over; measured +25 B at f9ef461). The
  * app's own name and CSP wording in place of the boilerplate's, in the entry's
  * strings. No module joined the first visit.
+ * 2026-11-29: 605,220 -> 605,400 (CI measured 605,352). The IDFC FIRST and
+ * Axis savings statement formats in the finance constants. No module joined
+ * the first visit.
  */
-const ENTRY_BUDGET_BYTES = 605_220
+const ENTRY_BUDGET_BYTES = 605_400
 
 /**
  * A module inside one of the devtools packages, by its node_modules path. Module
