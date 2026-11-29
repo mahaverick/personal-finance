@@ -3,7 +3,8 @@
 Internal statement-PDF parser (FastAPI). Never published on a host port; the
 API reaches it at `PARSER_URL` (default `http://parser:8000`) on the compose
 network. Format modules (`app/formats/`) export `detect(text) -> bool` and
-`parse(pdf) -> ParseResult` and are added to `REGISTRY`.
+`parse(pdf) -> ParseResult` and are added to `REGISTRY`. The formats are
+`hdfc_savings`, `hdfc_credit_card`, `idfc_savings` and `axis_savings`.
 
 Run tests: `uv run pytest -q`. Money is integer paise (`*_minor`) everywhere.
 Logs carry event names and error codes only.
@@ -16,6 +17,9 @@ Logs carry event names and error codes only.
 
 - 200 `ParseResult` (`format`, `account_mask`, `period`, `summary`,
   `transactions`, `reconciliation`; see `app/schema.py`).
+- Every savings format (`hdfc_savings`, `idfc_savings`, `axis_savings`) returns
+  `summary.opening_minor`, `debit_total_minor`, `credit_total_minor` and
+  `closing_minor`; the balance chain and shortfall alerts rely on them.
 - For `hdfc_credit_card`, `summary.due_date`, `minimum_due_minor`,
   `credit_limit_minor` and `available_limit_minor` are `null` when the layout
   does not yield them (the statement still parses). Consumers needing a due
