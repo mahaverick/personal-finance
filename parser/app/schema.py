@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-FormatName = Literal["hdfc_savings", "hdfc_credit_card"]
+FormatName = Literal["hdfc_savings", "hdfc_credit_card", "idfc_savings"]
 ErrorCode = Literal[
     "password_required",
     "password_incorrect",

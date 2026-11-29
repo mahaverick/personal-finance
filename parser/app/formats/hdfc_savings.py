@@ -2,15 +2,14 @@
 
 import datetime as dt
 import re
-from dataclasses import dataclass
 
 import pdfplumber
 
 from app.errors import ParseError
+from app.formats.savings_common import Row, assign_directions
+from app.formats.savings_common import check as _check
 from app.money import parse_inr
-from app.schema import Check, ParseResult, Period, Reconciliation, Transaction
-
-TOLERANCE_MINOR = 100
+from app.schema import ParseResult, Period, Reconciliation, Transaction
 
 _DATE = r"\d\d/\d\d/\d\d"
 _AMT = r"[\d,]+\.\d\d"
@@ -22,15 +21,6 @@ _PERIOD = re.compile(r"From\s*:\s*(\d\d/\d\d/\d{4})\s+To\s*:\s*(\d\d/\d\d/\d{4})
 _SUMMARY_VALUES = re.compile(
     rf"^({_AMT}) (\d+) (\d+) ({_AMT}) ({_AMT}) ({_AMT})$"
 )
-
-
-@dataclass
-class Row:
-    date: dt.date
-    description: str
-    reference: str
-    amount_minor: int
-    balance_minor: int
 
 
 def detect(text_first_page: str) -> bool:
@@ -101,29 +91,6 @@ def parse_summary(pages: list[list[str]]) -> dict[str, int]:
                         "credit_count": int(m[3]),
                     }
     raise ParseError("unsupported_format")
-
-
-def assign_directions(rows: list[Row], opening_minor: int) -> list[str]:
-    """Direction of each row from the change in running balance."""
-    out: list[str] = []
-    prev = opening_minor
-    for r in rows:
-        delta = r.balance_minor - prev
-        if delta == r.amount_minor:
-            out.append("credit")
-        elif delta == -r.amount_minor:
-            out.append("debit")
-        else:
-            raise ParseError("unsupported_format")
-        prev = r.balance_minor
-    return out
-
-
-def _check(name: str, expected: int, actual: int, exact: bool = False) -> tuple[Check, bool]:
-    diff = actual - expected
-    ok = diff == 0 if exact else abs(diff) <= TOLERANCE_MINOR
-    return Check(name=name, expected_minor=expected, actual_minor=actual,
-                 difference_minor=diff), ok
 
 
 def build_result(pages: list[list[str]]) -> ParseResult:

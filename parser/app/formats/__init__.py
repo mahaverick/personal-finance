@@ -3,7 +3,7 @@
     detect(text_first_page: str) -> bool
     parse(pdf) -> ParseResult
 
-Tasks 9 and 13 add hdfc_savings and hdfc_credit_card to REGISTRY.
+_register_builtin adds the built-in formats to REGISTRY.
 """
 
 from collections.abc import Callable
@@ -38,10 +38,11 @@ def parse_with_registry(
 
 
 def _register_builtin() -> None:
-    from app.formats import hdfc_credit_card, hdfc_savings
+    from app.formats import hdfc_credit_card, hdfc_savings, idfc_savings
 
     register("hdfc_savings", hdfc_savings)
     register("hdfc_credit_card", hdfc_credit_card)
+    register("idfc_savings", idfc_savings)
 
 
 _register_builtin()
