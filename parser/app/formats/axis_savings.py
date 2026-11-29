@@ -86,7 +86,9 @@ def columns_from_header(lines: list[Line]) -> Columns:
             raise ParseError("unsupported_format")
         return Columns(
             particulars_x0=chq_no[0].x1,
-            amount_split_x=(by_text["Debit"].x1 + by_text["Credit"].x0) / 2,
+            # Debit and Credit amounts are right-aligned under their labels,
+            # so the split sits midway between the two labels' right edges.
+            amount_split_x=(by_text["Debit"].x1 + by_text["Credit"].x1) / 2,
         )
     raise ParseError("unsupported_format")
 

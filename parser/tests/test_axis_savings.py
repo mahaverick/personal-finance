@@ -81,6 +81,21 @@ def test_debit_by_column() -> None:
     assert (row.amount_minor, row.balance_minor) == (25000, 175000)
 
 
+def test_split_sits_between_the_column_right_edges() -> None:
+    # Debit and Credit are right-aligned: the split is midway between their
+    # header words' right edges (360 and 425).
+    assert COLS.amount_split_x == 392.5
+
+
+def test_debit_a_few_points_past_debit_header_is_debit() -> None:
+    amount = Word(335, 365, 309, "250.00")  # x1 five points right of Debit's x1
+    group = [Line(top=309, words=[Word(39, 81, 309, "03-01-2026"), Word(132, 172, 309, "FAKESHOP"),
+                                  amount, Word(497, 531, 309, "1750.00"),
+                                  Word(539, 553, 309, "999")])]
+    _, direction = f.parse_group(group, COLS)
+    assert direction == "debit"
+
+
 def test_date_like_text_in_description_is_text() -> None:
     lines = [opening(281, "1000.00"),
              text_line(294, "SB:00000001234:Int.Pd:01-01-2026 to 31-"),
