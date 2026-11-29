@@ -602,7 +602,7 @@ describe('PATCH /finance/transactions/:id', () => {
     expect(audit).toHaveLength(1)
   })
 
-  it('notTransfer leaves a card bill credit partner as a transfer, never income', async () => {
+  it('notTransfer leaves a card bill credit partner as a transfer that pairs with its real payment', async () => {
     const h = await home()
     const [card] = await sql<{ id: string }[]>`
       insert into finance_accounts (tenant_id, institution, kind, name, number_mask)
@@ -633,6 +633,14 @@ describe('PATCH /finance/transactions/:id', () => {
       select transfer_group_id as "group", flags, not_transfer as "notTransfer"
       from finance_transactions where id = ${billCredit?.id ?? ''}`
     expect(row).toEqual({ group: null, flags: ['transfer'], notTransfer: false })
+
+    const realPayment = await addLine(h, 'IB BILLPAY DR-HDFCVI-123456', { amountMinor: 50_000 })
+    await matchTransfers(h.tenant.id, [realPayment])
+    const paired = await sql<{ group: string | null }[]>`
+      select transfer_group_id as "group" from finance_transactions
+      where id in (${realPayment}, ${billCredit?.id ?? ''})`
+    expect(paired[0]?.group).not.toBeNull()
+    expect(paired[0]?.group).toBe(paired[1]?.group)
   })
 
   it('notTransfer on a line that is not a transfer changes nothing', async () => {
