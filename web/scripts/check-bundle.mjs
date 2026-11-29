@@ -120,8 +120,11 @@ import { build } from 'vite'
  * its queries), the Overview route's period search schema, and the
  * stream's key file now naming the transaction and summary queries. recharts
  * and the chart components stay in the lazy page chunks.
+ * 2026-11-29: 605,200 -> 605,220 (18 B over; measured +25 B at f9ef461). The
+ * app's own name and CSP wording in place of the boilerplate's, in the entry's
+ * strings. No module joined the first visit.
  */
-const ENTRY_BUDGET_BYTES = 605_200
+const ENTRY_BUDGET_BYTES = 605_220
 
 /**
  * A module inside one of the devtools packages, by its node_modules path. Module

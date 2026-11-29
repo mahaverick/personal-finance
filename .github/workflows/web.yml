@@ -123,6 +123,8 @@ jobs:
     steps:
       - name: Require every unit shard
         if: needs.unit.result != 'success'
+        # Runs before any checkout, so the package folder does not exist yet.
+        working-directory: ${{ github.workspace }}
         run: |
           echo "A unit shard failed or was cancelled; see the unit jobs."
           exit 1
@@ -459,6 +461,8 @@ jobs:
           IMAGE: ${{ needs.image.result }}
           IMAGE_CHECKS: ${{ needs.image-checks.result }}
           NGINX_E2E: ${{ needs.nginx-e2e.result }}
+        # Runs before any checkout, so the package folder does not exist yet.
+        working-directory: ${{ github.workspace }}
         run: |
           echo "image: $IMAGE, image-checks: $IMAGE_CHECKS, nginx-e2e: $NGINX_E2E"
           if [ "$IMAGE" != success ] || [ "$IMAGE_CHECKS" != success ] || [ "$NGINX_E2E" != success ]; then

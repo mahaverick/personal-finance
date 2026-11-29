@@ -220,6 +220,8 @@ jobs:
     steps:
       - name: Fail unless every shard passed
         if: needs.test-shard.result != 'success'
+        # Runs before any checkout, so the package folder does not exist yet.
+        working-directory: ${{ github.workspace }}
         run: |
           echo "::error::A test shard failed or was cancelled. Open the failed test-shard job for its log."
           exit 1
