@@ -28,3 +28,23 @@ def test_no_match_unsupported(monkeypatch) -> None:
     with pytest.raises(ParseError) as e:
         formats.parse_with_registry(None, "x", None)
     assert e.value.code == "unsupported_format"
+
+
+FIRST_PAGES = {
+    "hdfc_savings": "PageNo.:1\nAccountNo : 50100999991234\n"
+                    "Date Narration Chq./Ref.No. ValueDt WithdrawalAmt. DepositAmt. ClosingBalance",
+    "hdfc_credit_card": "TEST Credit Card Statement\n"
+                        "TEST CARDHOLDER Credit Card No. 123456XXXXXX9876\n"
+                        "Billing Period 21 Dec, 2025 - 20 Jan, 2026",
+    "idfc_savings": "STATEMENT OF ACCOUNT\nIDFC FIRST BANK\nACCOUNT NO : 00000001234\n"
+                    "STATEMENT PERIOD : 2026-04-01 TO 2026-04-30",
+    "axis_savings": "TEST HOLDER\nStatement of Axis Account No: 00000001234 for the period "
+                    "(From: 01-01-2026\nTo: 31-03-2026)\nTran Date Chq No Particulars",
+}
+
+
+@pytest.mark.parametrize("fmt", sorted(FIRST_PAGES))
+def test_each_first_page_matches_one_format(fmt: str) -> None:
+    assert set(FIRST_PAGES) == set(formats.REGISTRY)
+    hits = [name for name, m in formats.REGISTRY.items() if m.detect(FIRST_PAGES[fmt])]
+    assert hits == [fmt]
