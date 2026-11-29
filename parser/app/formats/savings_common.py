@@ -2,11 +2,14 @@
 
 import datetime as dt
 from dataclasses import dataclass
+from typing import Literal
 
 from app.errors import ParseError
 from app.schema import Check
 
 TOLERANCE_MINOR = 100
+
+Direction = Literal["debit", "credit"]
 
 
 @dataclass
@@ -18,9 +21,9 @@ class Row:
     balance_minor: int
 
 
-def assign_directions(rows: list[Row], opening_minor: int) -> list[str]:
+def assign_directions(rows: list[Row], opening_minor: int) -> list[Direction]:
     """Direction of each row from the change in running balance."""
-    out: list[str] = []
+    out: list[Direction] = []
     prev = opening_minor
     for r in rows:
         delta = r.balance_minor - prev

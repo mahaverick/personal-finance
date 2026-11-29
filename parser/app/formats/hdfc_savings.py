@@ -102,7 +102,7 @@ def build_result(pages: list[list[str]]) -> ParseResult:
     txns = [
         Transaction(
             date=r.date, description=r.description, amount_minor=r.amount_minor,
-            direction=d, reference=r.reference, balance_minor=r.balance_minor,  # type: ignore[arg-type]
+            direction=d, reference=r.reference, balance_minor=r.balance_minor,
             line_no=i,
         )
         for i, (r, d) in enumerate(zip(rows, dirs), start=1)

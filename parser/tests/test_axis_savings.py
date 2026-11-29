@@ -100,7 +100,7 @@ def test_date_like_text_in_description_is_text() -> None:
     lines = [opening(281, "1000.00"),
              text_line(294, "SB:00000001234:Int.Pd:01-01-2026 to 31-"),
              dated(303, "31-03-2026", "03-2026", "100.00", True, "1100.00")]
-    groups = f.group_rows([[HEADER, *lines, totals(330, "0.00", "100.00")]])
+    groups = f.group_rows([[HEADER, *lines, totals(330, "0.00", "100.00")]], COLS)
     assert len(groups) == 1
     row, direction = f.parse_group(groups[0], COLS)
     assert direction == "credit"
@@ -113,10 +113,39 @@ def test_group_carries_over_page_break() -> None:
              text_line(789, "TEST")]
     page2 = [dated(40, "04-01-2026", "/UPI/TESTBANK", "100.00", False, "900.00"),
              totals(70, "100.00", "0.00")]
-    groups = f.group_rows([page1, page2])
+    groups = f.group_rows([page1, page2], COLS)
     assert len(groups) == 1
     row, _ = f.parse_group(groups[0], COLS)
     assert row.description == "UPI/P2M/000000000002/FAKESHOP TEST /UPI/TESTBANK"
+
+
+def test_date_led_wrapped_line_carries_over_page_break() -> None:
+    # The last line on page 1 is a wrapped description whose first word is a
+    # date, but it sits in the particulars column, so the row is not complete.
+    page1 = [HEADER, opening(281, "1000.00"), text_line(780, "SB:00000001234:Int.Pd:"),
+             text_line(789, "01-01-2026 to 31-03-2026")]
+    page2 = [dated(40, "31-03-2026", "INTEREST", "100.00", True, "1100.00"),
+             totals(70, "0.00", "100.00")]
+    groups = f.group_rows([page1, page2], COLS)
+    assert len(groups) == 1
+    row, direction = f.parse_group(groups[0], COLS)
+    assert direction == "credit"
+    assert row.date == dt.date(2026, 3, 31)
+    assert row.description == "SB:00000001234:Int.Pd: 01-01-2026 to 31-03-2026 INTEREST"
+
+
+def test_complete_row_at_page_end_is_its_own_group() -> None:
+    page1 = [HEADER, opening(281, "1000.00"),
+             dated(789, "04-01-2026", "FAKESHOP", "100.00", False, "900.00")]
+    page2 = [text_line(40, "UPI/P2M/000000000005/FAKESHOP"),
+             dated(49, "05-01-2026", "/UPI/TESTBANK", "50.00", False, "850.00"),
+             totals(70, "150.00", "0.00")]
+    groups = f.group_rows([page1, page2], COLS)
+    assert len(groups) == 2
+    rows = [f.parse_group(g, COLS)[0] for g in groups]
+    assert [r.date for r in rows] == [dt.date(2026, 1, 4), dt.date(2026, 1, 5)]
+    assert [r.description for r in rows] == [
+        "FAKESHOP", "UPI/P2M/000000000005/FAKESHOP /UPI/TESTBANK"]
 
 
 def page(*rows: Line, opening_amt: str, debits: str, credits: str, closing_amt: str) -> list[Line]:

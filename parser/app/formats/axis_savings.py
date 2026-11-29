@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import pdfplumber
 
 from app.errors import ParseError
-from app.formats.savings_common import Row, check
+from app.formats.savings_common import Direction, Row, check
 from app.money import parse_inr
 from app.schema import ParseResult, Period, Reconciliation, Transaction
 
@@ -97,21 +97,27 @@ def _date(s: str) -> dt.date:
     return dt.datetime.strptime(s, "%d-%m-%Y").date()
 
 
-def _looks_dated(ln: Line) -> bool:
-    return bool(ln.words) and bool(_DATE.fullmatch(ln.words[0].text))
+def _is_dated(ln: Line, cols: Columns) -> bool:
+    """A row's dated line: a date as its first word, left of the particulars.
+
+    A date-like word inside the particulars column is description text.
+    """
+    return (bool(ln.words) and bool(_DATE.fullmatch(ln.words[0].text))
+            and ln.words[0].x0 < cols.particulars_x0)
 
 
-def group_rows(pages: list[list[Line]]) -> list[list[Line]]:
+def group_rows(pages: list[list[Line]], cols: Columns) -> list[list[Line]]:
     """The lines of each transaction row, from OPENING BALANCE to TRANSACTION TOTAL.
 
-    Rows split where lines are more than 11 pt apart. Undated lines at the
-    bottom of a page carry into the next page's first group.
+    Rows split where lines are more than 11 pt apart. A page whose last group
+    does not end on a dated line (see `_is_dated`) carries that group into
+    the next page's first group.
     """
     groups: list[list[Line]] = []
     current: list[Line] = []
     started = False
     for lines in pages:
-        if current and _looks_dated(current[-1]):
+        if current and _is_dated(current[-1], cols):
             groups.append(current)
             current = []
         new_page = True
@@ -131,10 +137,9 @@ def group_rows(pages: list[list[Line]]) -> list[list[Line]]:
     raise ParseError("unsupported_format")
 
 
-def parse_group(group: list[Line], cols: Columns) -> tuple[Row, str]:
+def parse_group(group: list[Line], cols: Columns) -> tuple[Row, Direction]:
     """One row and its direction ("debit" or "credit") from its lines."""
-    dated = [ln for ln in group
-             if _looks_dated(ln) and ln.words[0].x0 < cols.particulars_x0]
+    dated = [ln for ln in group if _is_dated(ln, cols)]
     if len(dated) != 1 or dated[0] is not group[-1]:
         raise ParseError("unsupported_format")
     last = group[-1].words
@@ -153,7 +158,7 @@ def parse_group(group: list[Line], cols: Columns) -> tuple[Row, str]:
                 raise ParseError("unsupported_format")
             desc.append(w.text)
 
-    direction = "debit" if amount_w.x1 < cols.amount_split_x else "credit"
+    direction: Direction = "debit" if amount_w.x1 < cols.amount_split_x else "credit"
     row = Row(
         date=_date(date_w.text),
         description=" ".join(desc),
@@ -188,7 +193,7 @@ def build_result(pages: list[list[Line]], first_page_text: str) -> ParseResult:
         raise ParseError("unsupported_format")
     cols = columns_from_header(pages[0])
     summary = _summary(pages)
-    parsed = [parse_group(g, cols) for g in group_rows(pages)]
+    parsed = [parse_group(g, cols) for g in group_rows(pages, cols)]
 
     broken = 0
     prev = summary["opening_minor"]
@@ -200,7 +205,7 @@ def build_result(pages: list[list[Line]], first_page_text: str) -> ParseResult:
     txns = [
         Transaction(
             date=r.date, description=r.description, amount_minor=r.amount_minor,
-            direction=d, reference=r.reference, balance_minor=r.balance_minor,  # type: ignore[arg-type]
+            direction=d, reference=r.reference, balance_minor=r.balance_minor,
             line_no=i,
         )
         for i, (r, d) in enumerate(parsed, start=1)

@@ -86,3 +86,29 @@ def test_detect() -> None:
     assert f.detect("\n".join(head()))
     assert not f.detect("AccountNo : 50100999991234\nDate Narration Chq./Ref.No.")
     assert not hdfc_savings.detect("\n".join(head()))
+
+
+def test_date_like_continuation_stays_in_description() -> None:
+    page = head() + [
+        "31-Mar-2026 31-Mar-2026 SB:00000001234:Int.Pd:01-01-2026 to 31- 100.00 10,100.00",
+        "03-2026",
+        "01-Apr-2026 01-Apr-2026 UPI/FAKESHOP 100.00 10,000.00",
+    ]
+    rows = f.parse_rows([page])
+    assert len(rows) == 2
+    assert rows[0].description == "SB:00000001234:Int.Pd:01-01-2026 to 31- 03-2026"
+    assert (rows[0].amount_minor, rows[0].balance_minor) == (10000, 1010000)
+
+
+def test_row_start_that_is_not_a_row_raises() -> None:
+    page = head() + ["02-Apr-2026 02-Apr-2026 UPI/FAKESHOP 500.00"]
+    with pytest.raises(ParseError) as e:
+        f.parse_rows([page])
+    assert e.value.code == "unsupported_format"
+
+
+def test_row_outside_a_table_raises() -> None:
+    page2 = [*TITLE, *ACCOUNT, "02-Apr-2026 02-Apr-2026 UPI/FAKESHOP 500.00 9,500.00"]
+    with pytest.raises(ParseError) as e:
+        f.parse_rows([head(), page2])
+    assert e.value.code == "unsupported_format"

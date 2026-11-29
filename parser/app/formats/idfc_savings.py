@@ -71,12 +71,17 @@ def parse_rows(pages: list[list[str]]) -> list[Row]:
             if ln.startswith("REGISTERED OFFICE:") or _PAGE_NO.match(ln):
                 in_table = False
                 continue
-            if not in_table or _OPENING_LINE.match(ln):
+            if not in_table:
+                # A row the table header did not open is a layout we do not know.
+                if _ROW_START.match(ln):
+                    raise ParseError("unsupported_format")
+                continue
+            if _OPENING_LINE.match(ln):
                 continue
             m = _ROW.match(ln)
             if m:
                 rows.append(Row(
-                    date=dt.datetime.strptime(ln[:11], "%d-%b-%Y").date(),
+                    date=dt.datetime.strptime(m[1], "%d-%b-%Y").date(),
                     description=m[2],
                     reference=None,
                     amount_minor=parse_inr(m[3]),
@@ -98,7 +103,7 @@ def build_result(pages: list[list[str]]) -> ParseResult:
     txns = [
         Transaction(
             date=r.date, description=r.description, amount_minor=r.amount_minor,
-            direction=d, reference=r.reference, balance_minor=r.balance_minor,  # type: ignore[arg-type]
+            direction=d, reference=r.reference, balance_minor=r.balance_minor,
             line_no=i,
         )
         for i, (r, d) in enumerate(zip(rows, dirs, strict=True), start=1)
