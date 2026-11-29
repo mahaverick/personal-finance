@@ -250,6 +250,46 @@ export class FinanceTransactionRepository {
   }
 
   /**
+   * Mark a line, and the other half of its transfer group, as not a
+   * transfer: each leaves the group, loses the `transfer` and `card_payment`
+   * flags, and loses a category no person chose, so categorising decides it
+   * again. Matching skips both from then on.
+   * @param tenantId - The household.
+   * @param id - The line.
+   * @param groupId - Its transfer group, or null.
+   * @param userId - The person editing.
+   * @param executor - The transaction.
+   * @returns The ids of the rows changed.
+   */
+  async markNotTransfer(
+    tenantId: string,
+    id: string,
+    groupId: string | null,
+    userId: string,
+    executor: DbExecutor
+  ): Promise<string[]> {
+    const chosen = eq(transaction.categorySource, 'user')
+    const lines =
+      groupId === null
+        ? eq(transaction.id, id)
+        : or(eq(transaction.id, id), eq(transaction.transferGroupId, groupId))
+    const rows = await executor
+      .update(transaction)
+      .set({
+        transferGroupId: null,
+        notTransfer: true,
+        flags: sql`array_remove(array_remove(${transaction.flags}, 'transfer'), 'card_payment')`,
+        categoryId: sql`case when ${chosen} then ${transaction.categoryId} end`,
+        categorySource: sql`case when ${chosen} then ${transaction.categorySource} end`,
+        updatedByUserId: userId,
+        updatedAt: sql`now()`,
+      })
+      .where(and(eq(transaction.tenantId, tenantId), lines))
+      .returning({ id: transaction.id })
+    return rows.map((row) => row.id)
+  }
+
+  /**
    * The rows categorising may decide: every one of the household whose
    * category a person did not set, or just those of `ids`.
    * @param tenantId - The household.
@@ -495,7 +535,8 @@ export class FinanceTransactionRepository {
   }
 
   /**
-   * The rows in no transfer group that can take part in a match: every one
+   * The rows in no transfer group that can take part in a match, leaving out
+   * interest, fees and the lines a person said are not transfers: every one
    * when `seedIds` is undefined, else the seeds and the rows of the same
    * amount within `maxDays` of one of them. Each comes with its account's
    * kind and the savings account a card pays from.
@@ -543,7 +584,9 @@ export class FinanceTransactionRepository {
              a.pays_from_account_id as "paysFromAccountId"
       from finance_transactions t
       join finance_accounts a on a.id = t.account_id and a.tenant_id = t.tenant_id
-      where t.tenant_id = ${tenantId} and t.transfer_group_id is null and a.deleted_at is null ${near}
+      where t.tenant_id = ${tenantId} and t.transfer_group_id is null and a.deleted_at is null
+        and not t.not_transfer
+        and not (t.flags && array['interest', 'fee']::text[]) ${near}
       order by t.posted_on, t.id`)
     return [...rows]
   }

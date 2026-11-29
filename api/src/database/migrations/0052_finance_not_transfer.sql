@@ -1,0 +1,1 @@
+ALTER TABLE "finance_transactions" ADD COLUMN "not_transfer" boolean DEFAULT false NOT NULL;

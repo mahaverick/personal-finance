@@ -56,7 +56,7 @@ class FinanceTransactionController extends BaseController {
   })
 
   /**
-   * `PATCH /finance/transactions/:id`: set the category (and maybe save a rule), person or note.
+   * `PATCH /finance/transactions/:id`: set the category (and maybe save a rule), person or note, or say the line is not a transfer.
    */
   update = this.handle(async (request, response) => {
     const { tenantId } = tenantPrincipal(request)

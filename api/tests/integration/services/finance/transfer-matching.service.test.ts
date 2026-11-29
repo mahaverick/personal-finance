@@ -82,17 +82,27 @@ async function ledger(
  * @param line.text - The narration.
  * @param line.rupees - The amount in rupees.
  * @param line.direction - Which way the money moved.
+ * @param line.flags - The flags the importer set; none by default.
+ * @param line.notTransfer - Whether a person said it is not a transfer.
  * @returns The row id.
  */
 async function addLine(
   tenantId: string,
   on: Ledger,
-  line: { date: string; text: string; rupees: number; direction: 'debit' | 'credit' }
+  line: {
+    date: string
+    text: string
+    rupees: number
+    direction: 'debit' | 'credit'
+    flags?: string[]
+    notTransfer?: boolean
+  }
 ): Promise<string> {
   const [row] = await sql<{ id: string }[]>`
-    insert into finance_transactions (tenant_id, account_id, statement_id, posted_on, description, merchant, amount_minor, direction, fingerprint)
+    insert into finance_transactions (tenant_id, account_id, statement_id, posted_on, description, merchant, amount_minor, direction, fingerprint, flags, not_transfer)
     values (${tenantId}, ${on.accountId}, ${on.statementId}, ${line.date}, ${line.text}, ${normaliseMerchant(line.text)},
-            ${line.rupees * 100}, ${line.direction}, ${randomUUID().replaceAll('-', '').repeat(2)})
+            ${line.rupees * 100}, ${line.direction}, ${randomUUID().replaceAll('-', '').repeat(2)},
+            ${line.flags ?? []}, ${line.notTransfer ?? false})
     returning id`
   return row?.id ?? ''
 }
@@ -487,6 +497,82 @@ describe('account to account', () => {
     expect(await created(tenantId)).toBe(0)
     expect(await flagsOf(late)).toEqual([])
     expect(await flagsOf(same)).toEqual([])
+  })
+
+  it('never pairs an interest credit or a bank charge', async () => {
+    const tenantId = await tenantOf()
+    const hdfc = await ledger(tenantId, 'savings')
+    const idfc = await ledger(tenantId, 'savings')
+    const purchase = await addLine(tenantId, hdfc, {
+      date: '2026-01-31',
+      text: 'UPI-CORNER TEA-tea@okbank-HDFC0001234-512345678901-UPI',
+      rupees: 412,
+      direction: 'debit',
+    })
+    const interest = await addLine(tenantId, idfc, {
+      date: '2026-01-31',
+      text: 'MONTHLY SAVINGS INTEREST CREDIT',
+      rupees: 412,
+      direction: 'credit',
+      flags: ['interest'],
+    })
+    const charge = await addLine(tenantId, idfc, {
+      date: '2026-02-02',
+      text: 'Charge:Annual Debit Card charges',
+      rupees: 590,
+      direction: 'debit',
+      flags: ['fee'],
+    })
+    const refund = await addLine(tenantId, hdfc, {
+      date: '2026-02-02',
+      text: 'NEFT CR-SHOP REFUND',
+      rupees: 590,
+      direction: 'credit',
+    })
+    expect(await created(tenantId)).toBe(0)
+    expect(await stateOf(purchase)).toEqual({ group: null, flags: [] })
+    expect(await stateOf(interest)).toEqual({ group: null, flags: ['interest'] })
+    expect(await stateOf(charge)).toEqual({ group: null, flags: ['fee'] })
+    expect(await stateOf(refund)).toEqual({ group: null, flags: [] })
+  })
+
+  it('never pairs or flags a line a person said is not a transfer', async () => {
+    const tenantId = await tenantOf()
+    const hdfc = await ledger(tenantId, 'savings')
+    const idfc = await ledger(tenantId, 'savings')
+    const card = await ledger(tenantId, 'credit_card', hdfc.accountId)
+    const debit = await addLine(tenantId, hdfc, {
+      date: '2026-01-05',
+      text: 'NEFT DR-IDFCFIRSTBANK',
+      rupees: 30_000,
+      direction: 'debit',
+      notTransfer: true,
+    })
+    const credit = await addLine(tenantId, idfc, {
+      date: '2026-01-05',
+      text: 'NEFT CR-HDFCBANK',
+      rupees: 30_000,
+      direction: 'credit',
+    })
+    const cardDebit = await addLine(tenantId, hdfc, {
+      date: '2026-01-06',
+      text: 'IB BILLPAY DR-HDFCVI-123456',
+      rupees: 5000,
+      direction: 'debit',
+      notTransfer: true,
+    })
+    const billCredit = await addLine(tenantId, card, {
+      date: '2026-01-06',
+      text: 'CREDIT CARD PAYMENT NETBANKING',
+      rupees: 5000,
+      direction: 'credit',
+      notTransfer: true,
+    })
+    expect(await created(tenantId)).toBe(0)
+    expect(await stateOf(debit)).toEqual({ group: null, flags: [] })
+    expect(await stateOf(credit)).toEqual({ group: null, flags: [] })
+    expect(await stateOf(cardDebit)).toEqual({ group: null, flags: [] })
+    expect(await stateOf(billCredit)).toEqual({ group: null, flags: [] })
   })
 
   it('leaves a MYAXIS debit with no counterpart as plain spending', async () => {

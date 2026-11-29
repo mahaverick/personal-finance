@@ -61,6 +61,7 @@ import { getObject } from '@/services/object-storage.service'
 import { formatDateInZone } from '@/utilities/date-text.utilities'
 import {
   cardLineFlags,
+  savingsLineFlags,
   fingerprintBase,
   normaliseMerchant,
   normaliseTime,
@@ -421,7 +422,7 @@ function buildRows(
     occurrences.set(base, occurrence + 1)
     const flags: FinanceTransactionFlag[] = isCard
       ? cardLineFlags(line.description, line.direction)
-      : []
+      : savingsLineFlags(line.description, line.direction)
     const memberId =
       line.cardholder === null
         ? account.ownerMemberId
