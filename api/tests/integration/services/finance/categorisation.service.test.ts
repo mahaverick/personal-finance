@@ -188,6 +188,7 @@ describe('categoriseTransactions by rule', () => {
   })
 
   it('PPR000000000001_EMI_05-01-2026_TEST HOLDER → Loan EMI', async () => {
+    // Passes because merchant normalisation turns underscores into spaces.
     const home = await homeOf()
     const id = await addLine(home, 'PPR000000000001_EMI_05-01-2026_TEST HOLDER')
     await categoriseTransactions(home.tenantId, [id])
