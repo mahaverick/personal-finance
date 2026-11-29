@@ -16,7 +16,7 @@ FILES = (expected("idfc_savings") or {}).get("files", [])
 
 
 @pytest.mark.skipif(not FILES, reason="no expected figures available")
-@pytest.mark.parametrize("entry", FILES, ids=lambda e: f"file{FILES.index(e)}")
+@pytest.mark.parametrize("entry", FILES, ids=[f"file{i}" for i in range(len(FILES))])
 def test_statement_matches_expected(entry: dict) -> None:  # type: ignore[type-arg]
     path = SAMPLES / entry["file"]
     if not path.exists():
