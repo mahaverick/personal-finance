@@ -1,0 +1,20 @@
+{
+  "name": "personal-finance",
+  "private": true,
+  "description": "Self-hosted household finance app. api/, web/ and parser/ each install and test on their own.",
+  "license": "MIT",
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks",
+    "bootstrap": "git config core.hooksPath .githooks && pnpm --dir api install && pnpm --dir web install && cd parser && uv sync",
+    "dev:api": "pnpm --dir api dev",
+    "dev:web": "pnpm --dir web dev",
+    "gate:api": "pnpm --dir api gate",
+    "gate:web": "pnpm --dir web gate",
+    "gate:parser": "cd parser && uv run pytest -q",
+    "gate": "pnpm gate:parser && pnpm gate:web && pnpm gate:api"
+  }
+}

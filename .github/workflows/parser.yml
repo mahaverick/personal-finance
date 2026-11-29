@@ -1,0 +1,47 @@
+name: parser
+
+on:
+  pull_request:
+    paths:
+      - 'parser/**'
+      - 'scripts/**'
+      - '.github/workflows/parser.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'parser/**'
+      - 'scripts/**'
+      - '.github/workflows/parser.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: parser-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: parser
+
+jobs:
+  # The golden tests need real statements, which never live in the repo, so
+  # they skip here. Everything else runs.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          working-directory: parser
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run pytest -q
+      - name: Backfill script tests
+        run: uv run python -m unittest discover -s ../scripts -p 'test_*.py'
+      - name: Build the image
+        run: docker build -t personal-finance-parser:ci .

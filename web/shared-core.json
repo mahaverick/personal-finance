@@ -1,6 +1,5 @@
 {
   "files": {
-    ".github/workflows/deploy.yml": ["apex"],
     "docker/05-prepare.sh": ["apex"],
     "docker/10-runtime-config.sh": ["apex"],
     "docker/15-app-links.sh": ["apex"],

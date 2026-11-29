@@ -1,21 +1,29 @@
-name: CI
+name: api
 on:
-  # Every PR, whatever its base, so a stacked PR already carries the
-  # required checks when GitHub retargets it to main.
+  # Only when this package or this workflow changes; the other package has its own.
   pull_request:
-  # Called by deploy.yml as the gate before an image is built.
-  workflow_call:
+    paths:
+      - 'api/**'
+      - '.github/workflows/api.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'api/**'
+      - '.github/workflows/api.yml'
   workflow_dispatch:
 
-# PR runs are grouped per PR, so a newer push cancels the older run. Push and
-# dispatch runs, including deploy.yml's call, are grouped per commit, so no
-# commit's gate is dropped or cancelled.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: api-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
+
+# Every `run:` step runs inside the package. `uses:` steps take their paths
+# from the repo root, so those name `api/` themselves.
+defaults:
+  run:
+    working-directory: api
 
 # `lint` needs no services, so it runs beside `test-shard` and a lint failure
 # surfaces without waiting for Postgres, Redis and Mailpit. `test-shard` holds
@@ -34,6 +42,7 @@ jobs:
       # with hooks disabled.
       - uses: voidzero-dev/setup-vp@68f39c78aaf39be468cabd2afb09c162574c84af # v1.21.2
         with:
+          working-directory: api
           node-version-file: .node-version
           cache: true
           run-install: false
@@ -127,6 +136,7 @@ jobs:
       # with hooks disabled.
       - uses: voidzero-dev/setup-vp@68f39c78aaf39be468cabd2afb09c162574c84af # v1.21.2
         with:
+          working-directory: api
           node-version-file: .node-version
           cache: true
           run-install: false
@@ -195,7 +205,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: blob-${{ matrix.shard }}
-          path: .vitest/
+          path: api/.vitest/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
@@ -221,6 +231,7 @@ jobs:
       # with hooks disabled.
       - uses: voidzero-dev/setup-vp@68f39c78aaf39be468cabd2afb09c162574c84af # v1.21.2
         with:
+          working-directory: api
           node-version-file: .node-version
           cache: true
           run-install: false
@@ -238,7 +249,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: blob-*
-          path: .vitest/
+          path: api/.vitest/
           merge-multiple: true
       - name: Wait before retrying the download
         if: steps.blobs.outcome == 'failure'
@@ -248,7 +259,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: blob-*
-          path: .vitest/
+          path: api/.vitest/
           merge-multiple: true
       - name: Check every shard's blob is present
         run: |
@@ -280,7 +291,7 @@ jobs:
       - name: Assert the CI env block mirrors .env.test
         shell: bash
         run: |
-          ci=.github/workflows/ci.yml
+          ci=../.github/workflows/api.yml
           # KEY=value pairs from the "Test with coverage gate" step's env: block only,
           # not from any other step or service. Indentation decides scope: steps sit
           # at 6 spaces, a step's keys at 8, and its env: entries at 10.
@@ -363,7 +374,7 @@ jobs:
       - name: Build the production image (no push)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
+          context: api
           load: true
           push: false
           tags: express-boilerplate:ci

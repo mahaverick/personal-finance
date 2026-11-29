@@ -896,8 +896,4 @@ No gate enforces this list.
 
 ## License
 
-Proprietary, all rights reserved. See [`LICENSE`](LICENSE).
-
-`package.json` declares `UNLICENSED`, npm's spelling for "not open source". It
-is not the public-domain "Unlicense". This repository being publicly visible
-grants no right to use, copy, modify or distribute it.
+MIT. See [`LICENSE`](../LICENSE) at the repo root.

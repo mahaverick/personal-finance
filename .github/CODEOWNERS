@@ -1,4 +1,6 @@
 * @mahaverick
 /.github/ @mahaverick
+/api/SECURITY.md @mahaverick
+/web/SECURITY.md @mahaverick
 # The registry snapshot ui:drift compares against: a change here is a refresh.
-/scripts/ui-registry/ @mahaverick
+/web/scripts/ui-registry/ @mahaverick

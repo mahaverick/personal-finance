@@ -26,19 +26,35 @@ module in `parser/app/formats/`.
 - AI categorisation is off unless `ANTHROPIC_API_KEY` is set. When it is on, transaction
   descriptions are sent to Anthropic's API.
 
+## How the repo is laid out
+
+This is a monorepo with no shared build tool. `api/`, `web/` and `parser/` share no code, so
+each keeps its own dependencies, lockfile and checks, and installs and tests on its own. The
+root ties them together:
+
+- `package.json` holds scripts that run each part's commands (below). It has no
+  dependencies.
+- `.githooks/` holds the git hooks. Each hook runs the matching hook in
+  `<package>/.vite-hooks/`, but only for the packages your commit or push touches.
+  `pnpm install` at the root, or in `api/` or `web/`, turns them on.
+- `.github/workflows/` holds one workflow per part: `api.yml`, `web.yml` and `parser.yml`.
+  Each runs only when its folder or its own workflow file changes. `gitleaks.yml` and
+  `pr-title.yml` run on every pull request.
+
 ## Run dev
 
 ```bash
+pnpm install                  # turns on the git hooks
+pnpm bootstrap                # installs api, web and parser
+
 cd api
 cp .env.example .env
-pnpm install
 docker compose up -d --wait   # Postgres 5443, Redis 6391, Mailpit 1035/8035, MinIO 9010/9011, observability
 pnpm db:migrate
-pnpm dev                      # API on :4040
+cd ..
 
-cd ../web
-pnpm install
-pnpm dev                      # web on :5173
+pnpm dev:api                  # API on :4040
+pnpm dev:web                  # web on :5173
 ```
 
 Host ports are shifted from the boilerplate defaults so this stack runs beside other local
@@ -55,7 +71,8 @@ stacks (see `api/docker-compose.yml`):
 | Grafana | 3110 |
 
 The API default `SMTP_PORT` is 1035 to match. web e2e needs `E2E_MAILPIT_ORIGIN=http://localhost:8035`.
-`pnpm gate` in each of `api/` and `web/` runs the full checks (api needs the compose stack).
+`pnpm gate:api`, `pnpm gate:web` and `pnpm gate:parser` run each part's full checks, and
+`pnpm gate` runs all three. The api gate needs the compose stack.
 
 ## License
 

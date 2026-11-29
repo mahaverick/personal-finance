@@ -3,8 +3,10 @@
 *.csv
 .env*
 !.env.example
+!api/.env.test
 .superpowers/
 __pycache__/
 infra/.local/
 *.agekey
 age-key.txt
+node_modules/

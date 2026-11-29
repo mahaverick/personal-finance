@@ -34,7 +34,9 @@
   ],
   // A shell builtin in the `test:e2e:nginx` script's wait loop, not a binary.
   "ignoreBinaries": ["break"],
-  // Run by name in the Dockerfile (`posthog-cli sourcemap inject`) and
-  // docker/upload-sourcemaps.sh; never imported.
-  "ignoreDependencies": ["@posthog/cli"],
+  // @posthog/cli: run by name in the Dockerfile (`posthog-cli sourcemap inject`)
+  // and docker/upload-sourcemaps.sh; never imported. @commitlint/cli: the repo
+  // root's commit-msg hook and pr-title workflow lint messages, outside this
+  // package, so knip sees no use of it.
+  "ignoreDependencies": ["@posthog/cli", "@commitlint/cli"],
 }

@@ -1,0 +1,15 @@
+# The repo-wide scan (CI's gitleaks job) reads only this file. Each package
+# keeps its own copy for a scan run inside it.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Committed test fixtures with intentionally fake secrets"
+paths = [
+  '''^api/\.env\.test$''',
+  '''^api/tests/fixtures/error-scrub-vectors\.json$''',
+  '''^api/tests/fixtures/flag-golden-fixtures\.json$''',
+  '''^web/tests/fixtures/error-scrub-vectors\.json$''',
+]
+regexTarget = "line"
+regexes = ['''\bLinkedInvoice\b''']

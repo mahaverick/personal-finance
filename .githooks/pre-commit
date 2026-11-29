@@ -1,0 +1,12 @@
+#!/bin/sh
+# Runs the pre-commit hook of each package this commit touches, inside that
+# package. The package hooks live in <package>/.vite-hooks/.
+set -e
+root=$(git rev-parse --show-toplevel)
+staged=$(git diff --cached --name-only)
+for pkg in api web; do
+  if printf '%s\n' "$staged" | grep -q "^$pkg/"; then
+    printf '▸ %s pre-commit\n' "$pkg"
+    (cd "$root/$pkg" && PATH="$PWD/node_modules/.bin:$PATH" sh -e .vite-hooks/pre-commit)
+  fi
+done
