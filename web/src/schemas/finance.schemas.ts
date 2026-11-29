@@ -113,7 +113,7 @@ export const updateFinanceMemberSchema = z.object({
  * The transaction edit form. The selects hold strings (`NONE_VALUE` is no
  * category, or no person); the note is trimmed and may be empty (it clears the
  * note). The rule checkbox is not sent as such: a rule is `createRule` beside
- * the category, built by the form.
+ * the category, built by the form. `notTransfer` is offered only on a transfer.
  */
 export const editFinanceTransactionSchema = z.object({
   categoryId: z.string(),
@@ -124,6 +124,7 @@ export const editFinanceTransactionSchema = z.object({
     .max(TRANSACTION_NOTE_MAX_LENGTH, `Must be at most ${TRANSACTION_NOTE_MAX_LENGTH} characters.`)
     .refine(safeText({ multiline: true }), notAllowedMessage('Note', { multiline: true })),
   makeRule: z.boolean(),
+  notTransfer: z.boolean(),
 })
 
 /** The route search of a page with a period: both days, or neither (this month). */

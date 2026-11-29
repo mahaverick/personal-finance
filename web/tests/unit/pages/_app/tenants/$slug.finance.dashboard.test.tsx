@@ -273,6 +273,39 @@ describe('the household Transactions page', () => {
     )
   })
 
+  it('not a transfer sends notTransfer, and only a transfer offers it', async () => {
+    mockHousehold()
+    let sent: unknown
+    server.use(
+      http.patch(`${FINANCE}/transactions/${TRANSACTION_IDS.transfer}`, async ({ request }) => {
+        sent = await request.json()
+        return ok(
+          { ...FINANCE_TRANSACTIONS[1], flags: [], transferGroupId: null, notTransfer: true },
+          'Saved.'
+        )
+      })
+    )
+    const user = userEvent.setup()
+    renderAppAt('/tenants/acme/finance/transactions')
+
+    await user.click(await screen.findByRole('button', { name: 'Edit SWIGGY' }))
+    const plain = await screen.findByRole('dialog', { name: 'Edit transaction' })
+    expect(within(plain).queryByRole('checkbox', { name: 'Not a transfer' })).toBeNull()
+    await user.click(within(plain).getByRole('button', { name: 'Cancel' }))
+
+    await user.click(await screen.findByRole('button', { name: 'Edit OWN ACCOUNT' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Edit transaction' })
+    const box = within(sheet).getByRole('checkbox', { name: 'Not a transfer' })
+    expect(box).toHaveAccessibleDescription(/never paired again/)
+    await user.click(box)
+    await user.click(within(sheet).getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(sent).toEqual({ notTransfer: true }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Edit transaction' })).toBeNull()
+    )
+  })
+
   it('explains under the category how Transfers and spend categories change the totals', async () => {
     mockHousehold()
     const user = userEvent.setup()
