@@ -314,7 +314,7 @@ const SAVINGS_INTEREST: readonly RegExp[] = [
  * fee, alert charge and the GST lines that end in the tax's name.
  */
 const SAVINGS_FEES: readonly RegExp[] = [
-  /^(?:[CS]GST ON )?CHARGE:/i,
+  /^(?:[CSI]GST ON )?CHARGE:/i,
   /^DR CARD CHARGES\b/i,
   /^ATM\s*FEES/i,
   /INSTA\s*ALERT\s*CHG/i,

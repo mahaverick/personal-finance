@@ -19,6 +19,7 @@ import {
   recategoriseIn,
 } from '@/services/finance/categorisation.service'
 import { lockWriter } from '@/services/finance/finance-access.service'
+import { matchTransfersQuietly } from '@/services/finance/transfer-matching.service'
 import type { Actor } from '@/types/actor'
 import type { ListPage } from '@/utilities/list-page.utilities'
 import type {
@@ -60,7 +61,7 @@ export async function listTransactions(
  * a refusal or a failure anywhere changes nothing. One audit row names the
  * fields that actually changed. A saved rule is then applied to the other
  * rows after commit, without the AI, as are the rows a not-a-transfer edit
- * unlinked.
+ * unlinked; the released partners are then matched again.
  * @param actor - The signed-in member.
  * @param tenantId - The household.
  * @param transactionId - The transaction.
@@ -85,6 +86,8 @@ export async function updateTransaction(
   let unlinked: string[] = []
   const saved = await withTransaction(async (tx) => {
     await lockWriter(actor, tenantId, tx)
+    // Unlinking waits for any matching pass, so none re-links the line after.
+    if (input.notTransfer === true) await transactionRepository.lockMatching(tenantId, tx)
     const current = await transactionRepository.findById(tenantId, transactionId, tx)
     if (!current) throw notFoundError('financeTransaction')
     if (
@@ -150,7 +153,9 @@ export async function updateTransaction(
     }
     return row
   })
-  if (pattern !== undefined) {
+  // Released partners may pair with their real match before categories are decided.
+  if (unlinked.length > 1) await matchTransfersQuietly(tenantId, unlinked.slice(1))
+  if (pattern !== undefined || unlinked.length > 1) {
     await categoriseTransactionsQuietly(tenantId, undefined, { useAi: false })
   } else if (unlinked.length > 0) {
     await categoriseTransactionsQuietly(tenantId, unlinked, { useAi: false })
@@ -160,7 +165,8 @@ export async function updateTransaction(
 }
 
 /**
- * Whether an edit says, for the first time, that a line is not a transfer.
+ * Whether an edit says a line counted as a transfer is not one; on any
+ * other line `notTransfer` changes nothing.
  * @param input - The validated edit.
  * @param current - The line as stored.
  * @returns True when the line must be unlinked now.
@@ -169,5 +175,5 @@ function isNewlyNotTransfer(
   input: UpdateFinanceTransactionInput,
   current: FinanceTransaction
 ): boolean {
-  return input.notTransfer === true && !current.notTransfer
+  return input.notTransfer === true && current.flags.includes('transfer')
 }

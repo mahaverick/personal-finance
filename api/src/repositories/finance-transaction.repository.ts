@@ -250,16 +250,18 @@ export class FinanceTransactionRepository {
   }
 
   /**
-   * Mark a line, and the other half of its transfer group, as not a
-   * transfer: each leaves the group, loses the `transfer` and `card_payment`
-   * flags, and loses a category no person chose, so categorising decides it
-   * again. Matching skips both from then on.
+   * Say a line is not a transfer: it leaves its group, loses the `transfer`
+   * and `card_payment` flags, and matching skips it from then on. The other
+   * rows of its group are released as `clearOrphanedGroups` releases a
+   * survivor (a card's bill-payment credit keeps `transfer`, never being
+   * income) and may pair again with their real match. Categories are left to
+   * the next categorising pass.
    * @param tenantId - The household.
    * @param id - The line.
    * @param groupId - Its transfer group, or null.
    * @param userId - The person editing.
-   * @param executor - The transaction.
-   * @returns The ids of the rows changed.
+   * @param executor - The transaction, holding the matching lock.
+   * @returns The ids of the rows changed, the line first.
    */
   async markNotTransfer(
     tenantId: string,
@@ -268,25 +270,32 @@ export class FinanceTransactionRepository {
     userId: string,
     executor: DbExecutor
   ): Promise<string[]> {
-    const chosen = eq(transaction.categorySource, 'user')
-    const lines =
-      groupId === null
-        ? eq(transaction.id, id)
-        : or(eq(transaction.id, id), eq(transaction.transferGroupId, groupId))
-    const rows = await executor
-      .update(transaction)
-      .set({
-        transferGroupId: null,
-        notTransfer: true,
-        flags: sql`array_remove(array_remove(${transaction.flags}, 'transfer'), 'card_payment')`,
-        categoryId: sql`case when ${chosen} then ${transaction.categoryId} end`,
-        categorySource: sql`case when ${chosen} then ${transaction.categorySource} end`,
-        updatedByUserId: userId,
-        updatedAt: sql`now()`,
-      })
-      .where(and(eq(transaction.tenantId, tenantId), lines))
-      .returning({ id: transaction.id })
-    return rows.map((row) => row.id)
+    await executor.execute(sql`
+      update finance_transactions
+      set transfer_group_id = null,
+          not_transfer = true,
+          flags = array_remove(array_remove(flags, 'transfer'), 'card_payment'),
+          updated_by_user_id = ${userId},
+          updated_at = now()
+      where tenant_id = ${tenantId} and id = ${id}`)
+    if (groupId === null) return [id]
+    const partners = await executor.execute<{ id: string }>(sql`
+      update finance_transactions t
+      set transfer_group_id = null,
+          flags = case
+            when t.direction = 'credit'
+              and replace(t.merchant, ' ', '') like any(${billCreditLikes()})
+              and exists (
+                select 1 from finance_accounts ca
+                where ca.tenant_id = t.tenant_id and ca.id = t.account_id and ca.kind = 'credit_card'
+              )
+              then array_remove(t.flags, 'card_payment')
+            else array_remove(array_remove(t.flags, 'transfer'), 'card_payment')
+          end,
+          updated_at = now()
+      where t.tenant_id = ${tenantId} and t.transfer_group_id = ${groupId} and t.id <> ${id}
+      returning t.id`)
+    return [id, ...partners.map((row) => row.id)]
   }
 
   /**
@@ -618,7 +627,8 @@ export class FinanceTransactionRepository {
         and(
           eq(transaction.tenantId, tenantId),
           inArray(transaction.id, rowIds),
-          isNull(transaction.transferGroupId)
+          isNull(transaction.transferGroupId),
+          eq(transaction.notTransfer, false)
         )
       )
       .returning({ id: transaction.id })
@@ -626,7 +636,8 @@ export class FinanceTransactionRepository {
   }
 
   /**
-   * Add flags to rows without grouping them.
+   * Add flags to rows without grouping them, never to a line a person said
+   * is not a transfer.
    * @param tenantId - The household.
    * @param rowIds - The rows.
    * @param flags - The flags to add.
@@ -645,7 +656,13 @@ export class FinanceTransactionRepository {
         flags: sql`(select array(select distinct f from unnest(${transaction.flags} || ${flagArray(flags)}) f))`,
         updatedAt: sql`now()`,
       })
-      .where(and(eq(transaction.tenantId, tenantId), inArray(transaction.id, rowIds)))
+      .where(
+        and(
+          eq(transaction.tenantId, tenantId),
+          inArray(transaction.id, rowIds),
+          eq(transaction.notTransfer, false)
+        )
+      )
   }
 
   /**

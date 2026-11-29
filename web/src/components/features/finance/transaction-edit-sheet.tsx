@@ -189,8 +189,8 @@ function TransactionEditForm({
               <div className="grid gap-1">
                 <FormLabel className="font-normal">Not a transfer</FormLabel>
                 <FormDescription id={notTransferHintId}>
-                  Splits this line from the one it was paired with. Both count as spending or income
-                  again, and they are never paired again.
+                  Splits this line from the one it was paired with. It counts as spending or income
+                  again and is never paired again.
                 </FormDescription>
               </div>
             </FormItem>

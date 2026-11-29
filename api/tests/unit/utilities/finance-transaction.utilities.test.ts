@@ -136,6 +136,11 @@ describe('savingsLineFlags', () => {
       'debit',
       ['fee'],
     ],
+    [
+      'IGST on Charge:Annual Debit Card charges/Inv1234567890123456/01 -APR-2026/',
+      'debit',
+      ['fee'],
+    ],
     ['Dr Card Charges GST ANNUAL 4321XXXXXXXX1234', 'debit', ['fee']],
     ['ATMFEESINTLW/DINCLST123456-EPR1234 123456789', 'debit', ['fee']],
     ['OCTDEC25INSTAALERTCHG1SMS-EPR12345678 12345', 'debit', ['fee']],

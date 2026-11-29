@@ -529,7 +529,7 @@ describe('PATCH /finance/transactions/:id', () => {
     }
   })
 
-  it('notTransfer splits a pair for good and decides both categories again', async () => {
+  it('notTransfer splits a pair, bars the line from pairing, frees its partner and decides categories again', async () => {
     const h = await home()
     const transfers = await categoryId(h, 'Transfers')
     const groceries = await categoryId(h, 'Groceries')
@@ -564,7 +564,7 @@ describe('PATCH /finance/transactions/:id', () => {
     expect(byId.get(debit)).toMatchObject({
       group: null,
       flags: [],
-      notTransfer: true,
+      notTransfer: false,
       category: groceries,
     })
     expect(byId.get(credit)).toMatchObject({ group: null, flags: [], notTransfer: true })
@@ -600,6 +600,60 @@ describe('PATCH /finance/transactions/:id', () => {
       select id from audit_logs
       where tenant_id = ${h.tenant.id} and action = 'finance.transaction_updated'`
     expect(audit).toHaveLength(1)
+  })
+
+  it('notTransfer leaves a card bill credit partner as a transfer, never income', async () => {
+    const h = await home()
+    const [card] = await sql<{ id: string }[]>`
+      insert into finance_accounts (tenant_id, institution, kind, name, number_mask)
+      values (${h.tenant.id}, 'hdfc', 'credit_card', 'Card', '9999') returning id`
+    const [cardStatement] = await sql<{ id: string }[]>`
+      insert into finance_statements (tenant_id, account_id, file_key, file_sha256, byte_size, status)
+      values (${h.tenant.id}, ${card?.id ?? ''}, ${`k/${randomUUID()}`}, ${randomUUID().replaceAll('-', '').repeat(2)}, 1, 'imported')
+      returning id`
+    const debit = await addLine(h, 'ZZQ SHOP PURCHASE', {
+      flags: ['transfer'],
+      amountMinor: 50_000,
+    })
+    const [billCredit] = await sql<{ id: string }[]>`
+      insert into finance_transactions (tenant_id, account_id, statement_id, posted_on, description, merchant, amount_minor, direction, fingerprint, flags)
+      values (${h.tenant.id}, ${card?.id ?? ''}, ${cardStatement?.id ?? ''}, '2026-01-05', 'CREDIT CARD PAYMENT NETBANKING',
+              ${normaliseMerchant('CREDIT CARD PAYMENT NETBANKING')}, 50000, 'credit', ${randomUUID().replaceAll('-', '').repeat(2)}, ${['transfer']}::text[])
+      returning id`
+    const group = randomUUID()
+    await sql`update finance_transactions set transfer_group_id = ${group}
+      where id in (${debit}, ${billCredit?.id ?? ''})`
+
+    const response = await write('patch', h.tenant, h.token, `/transactions/${debit}`, {
+      notTransfer: true,
+    })
+
+    expect(response.status).toBe(200)
+    const [row] = await sql<{ group: string | null; flags: string[]; notTransfer: boolean }[]>`
+      select transfer_group_id as "group", flags, not_transfer as "notTransfer"
+      from finance_transactions where id = ${billCredit?.id ?? ''}`
+    expect(row).toEqual({ group: null, flags: ['transfer'], notTransfer: false })
+  })
+
+  it('notTransfer on a line that is not a transfer changes nothing', async () => {
+    const h = await home()
+    const dining = await categoryId(h, 'Groceries')
+    const id = await addLine(h, 'ZZQ CAFE')
+    await sql`update finance_transactions set category_id = ${dining}, category_source = 'ai' where id = ${id}`
+
+    const response = await write('patch', h.tenant, h.token, `/transactions/${id}`, {
+      notTransfer: true,
+    })
+
+    expect(response.status).toBe(200)
+    const [row] = await sql<{ notTransfer: boolean; category: string | null }[]>`
+      select not_transfer as "notTransfer", category_id as category
+      from finance_transactions where id = ${id}`
+    expect(row).toEqual({ notTransfer: false, category: dining })
+    const audit = await sql<{ id: string }[]>`
+      select id from audit_logs
+      where tenant_id = ${h.tenant.id} and action = 'finance.transaction_updated'`
+    expect(audit).toHaveLength(0)
   })
 
   it('refuses notTransfer other than true', async () => {
