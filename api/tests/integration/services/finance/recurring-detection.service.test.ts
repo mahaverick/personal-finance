@@ -233,6 +233,24 @@ describe('detectRecurring', () => {
     expect(await items(h)).toEqual([])
   })
 
+  it('stopped_pattern_with_only_flagged_recent_lines_not_suggested', async () => {
+    const h = await home()
+    for (const day of ['2026-11-05', '2026-12-05', '2027-01-05', '2027-02-05']) {
+      await addLine(h, day)
+    }
+    await addLine(h, '2027-06-05', { merchant: 'CARD A BILL', flags: ['card_payment'] })
+    await addLine(h, '2027-06-10', {
+      merchant: 'TEST INTEREST',
+      flags: ['interest'],
+      direction: 'credit',
+    })
+
+    const result = await detectRecurring(h.tenant.id, TODAY)
+
+    expect(result).toEqual({ suggested: 0 })
+    expect(await items(h)).toEqual([])
+  })
+
   it('dismissed_stays_dismissed', async () => {
     const h = await home()
     await addRun(h)

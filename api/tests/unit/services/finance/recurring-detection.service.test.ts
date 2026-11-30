@@ -241,4 +241,14 @@ describe('detectPatterns', () => {
     expect(detectPatterns(lines, '2027-06-20')[0]?.startsOn).toBe('2027-07-05')
     expect(detectPatterns(lines, '2027-06-05')[0]?.startsOn).toBe('2027-06-05')
   })
+
+  it('a_later_line_of_any_kind_makes_a_stopped_pattern_stale', () => {
+    const stopped = ['2026-11-05', '2026-12-05', '2027-01-05', '2027-02-05'].map((day) =>
+      line(day, 1_000_000)
+    )
+    const latest = new Map([['account-a', '2027-06-10']])
+
+    expect(detectPatterns(stopped, TODAY, latest)).toEqual([])
+    expect(detectPatterns(stopped, TODAY, new Map([['account-a', '2027-03-01']]))).toHaveLength(1)
+  })
 })

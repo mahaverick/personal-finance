@@ -156,7 +156,7 @@ function trailingMonthlyRun(lines: DetectionLine[]): DetectionLine[] {
  * The schedule and amount a group of lines follows, if it follows one.
  * @param lines - One group's lines within the lookback, oldest first.
  * @param today - `YYYY-MM-DD`.
- * @param accountLatest - The day of the account's latest candidate line.
+ * @param accountLatest - The day of the account's latest line of any kind.
  * @returns The schedule and amount, or null.
  */
 function patternOf(
@@ -210,9 +210,14 @@ function patternOf(
  * The recurring patterns in a household's lines. Pure.
  * @param lines - Candidate lines in any order; only the last 400 days up to today count.
  * @param today - `YYYY-MM-DD`.
+ * @param latestByAccount - Each account's latest posted day over all its lines, flagged ones too; defaults to the latest candidate line.
  * @returns One suggestion per account, direction and merchant that follows a pattern.
  */
-export function detectPatterns(lines: DetectionLine[], today: string): DetectedPattern[] {
+export function detectPatterns(
+  lines: DetectionLine[],
+  today: string,
+  latestByAccount: ReadonlyMap<string, string> = new Map()
+): DetectedPattern[] {
   const from = addDays(today, -LOOKBACK_DAYS)
   const groups = new Map<string, DetectionLine[]>()
   const ordered = lines
@@ -228,7 +233,11 @@ export function detectPatterns(lines: DetectionLine[], today: string): DetectedP
   }
   const patterns: DetectedPattern[] = []
   for (const group of groups.values()) {
-    const found = patternOf(group, today, accountLatest.get(group[0]!.accountId)!)
+    const found = patternOf(
+      group,
+      today,
+      latestByAccount.get(group[0]!.accountId) ?? accountLatest.get(group[0]!.accountId)!
+    )
     if (!found) continue
     const latest = group.at(-1)!
     const after = addDays(latest.postedOn, 1)
@@ -269,12 +278,13 @@ async function detectIn(tenantId: string, today: string, tx: DbExecutor): Promis
     today,
     tx
   )
+  const latestByAccount = await itemRepository.latestPostedByAccount(tenantId, today, tx)
   const coverage = await itemRepository.listCoverage(tenantId, tx)
   const covered = new Set(
     coverage.map((row) => JSON.stringify([row.accountId, row.direction, row.matchMerchant]))
   )
   let suggested = 0
-  for (const pattern of detectPatterns(lines, today)) {
+  for (const pattern of detectPatterns(lines, today, latestByAccount)) {
     if (
       pattern.merchant.length > EXPECTED_ITEM_MERCHANT_MAX_LENGTH ||
       covered.has(JSON.stringify([pattern.accountId, pattern.direction, pattern.merchant]))

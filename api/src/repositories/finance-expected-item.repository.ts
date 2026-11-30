@@ -2,7 +2,7 @@
  * @file Query access to `finance_expected_items`. Every query takes the
  * tenant, so no lookup can reach another household's items.
  */
-import { and, arrayOverlaps, asc, eq, gte, inArray, isNull, lte, not, sql } from 'drizzle-orm'
+import { and, arrayOverlaps, asc, eq, gte, inArray, isNull, lte, max, not, sql } from 'drizzle-orm'
 import type {
   ExpectedItemDirection,
   ExpectedItemStatus,
@@ -253,6 +253,39 @@ export class FinanceExpectedItemRepository {
       ...row,
       direction: row.direction === 'debit' ? 'outflow' : 'inflow',
     }))
+  }
+
+  /**
+   * The day of each live savings account's latest line of any kind, card
+   * payments, interest and fees included.
+   * @param tenantId - The household.
+   * @param to - The last day counted, `YYYY-MM-DD`.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns The day by account id; accounts without lines are absent.
+   */
+  async latestPostedByAccount(
+    tenantId: string,
+    to: string,
+    executor: DbExecutor = db
+  ): Promise<Map<string, string>> {
+    const line = financeTransactionModel
+    const rows = await executor
+      .select({ accountId: line.accountId, latest: max(line.postedOn) })
+      .from(line)
+      .innerJoin(
+        financeAccountModel,
+        and(
+          eq(financeAccountModel.tenantId, line.tenantId),
+          eq(financeAccountModel.id, line.accountId),
+          eq(financeAccountModel.kind, 'savings'),
+          isNull(financeAccountModel.deletedAt)
+        )
+      )
+      .where(and(eq(line.tenantId, tenantId), lte(line.postedOn, to)))
+      .groupBy(line.accountId)
+    return new Map(
+      rows.flatMap((row) => (row.latest === null ? [] : [[row.accountId, row.latest]]))
+    )
   }
 
   /**
