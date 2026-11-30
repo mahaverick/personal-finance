@@ -297,6 +297,76 @@ describe('the Holdings page', () => {
     expect(parts.getByText('Cleo Dane')).toBeInTheDocument()
   })
 
+  it('an opened row spans every column of its own section', async () => {
+    mockHoldings(view())
+    const user = userEvent.setup()
+    renderAppAt('/tenants/acme/finance/holdings')
+
+    for (const [name, symbol, columns] of [
+      ['Stocks', 'TESTCO', 11],
+      ['Mutual funds', 'FUNDX', 10],
+    ] as const) {
+      const table = await screen.findByRole('table', { name })
+      expect(within(table).getAllByRole('columnheader')).toHaveLength(columns)
+      await user.click(within(table).getByRole('button', { name: `Show details of ${symbol}` }))
+      const detail = within(table)
+        .getAllByRole('cell')
+        .find((cell) => cell.hasAttribute('colspan'))!
+      expect(detail).toHaveAttribute('colspan', String(columns))
+      // A td that is a grid is no longer a table cell and drops its colspan.
+      expect(detail.className).not.toMatch(/(^|\s)grid(\s|$)/)
+    }
+  })
+
+  it('the detail row counts the optional pledged and discrepant columns', async () => {
+    mockHoldings(
+      view({ rows: [holding('TESTCO', { quantityPledged: '3', quantityDiscrepant: '1' })] })
+    )
+    const user = userEvent.setup()
+    renderAppAt('/tenants/acme/finance/holdings')
+
+    const stocks = await screen.findByRole('table', { name: 'Stocks' })
+    await user.click(within(stocks).getByRole('button', { name: 'Show details of TESTCO' }))
+    const detail = within(stocks)
+      .getAllByRole('cell')
+      .find((cell) => cell.hasAttribute('colspan'))!
+    expect(detail).toHaveAttribute('colspan', '13')
+    expect(within(stocks).getAllByRole('columnheader')).toHaveLength(13)
+  })
+
+  it('the snapshot picker shows the day actually served for a date between snapshots', async () => {
+    const requests = mockHoldings(
+      view({ asOf: '2026-10-31', accounts: [account({ asOf: '2026-10-31' })] })
+    )
+    renderAppAt('/tenants/acme/finance/holdings?asOf=2026-11-15')
+
+    await screen.findByRole('heading', { name: 'Holdings · as of 31 Oct 2026' })
+    expect(requests.at(-1)?.searchParams.get('asOf')).toBe('2026-11-15')
+    expect(screen.getByRole('combobox', { name: 'Snapshot' })).toHaveTextContent('31 Oct 2026')
+  })
+
+  it('picking the newest snapshot asks for the latest view', async () => {
+    const requests = mockHoldings(view())
+    const user = userEvent.setup()
+    renderAppAt('/tenants/acme/finance/holdings?asOf=2026-10-31')
+    await screen.findByRole('heading', { name: 'Stocks (2)' })
+    expect(requests.at(-1)?.searchParams.get('asOf')).toBe('2026-10-31')
+
+    await user.click(screen.getByRole('combobox', { name: 'Snapshot' }))
+    await user.click(await screen.findByRole('option', { name: '30 Nov 2026' }))
+
+    // No asOf: the API then judges staleness, which it does only for the latest view.
+    await waitFor(() => expect(requests.at(-1)?.searchParams.has('asOf')).toBe(false))
+  })
+
+  it('ignores a person id that is not a uuid', async () => {
+    const requests = mockHoldings(view())
+    renderAppAt('/tenants/acme/finance/holdings?memberId=not-a-uuid')
+
+    expect(await screen.findByRole('heading', { name: 'Stocks (2)' })).toBeInTheDocument()
+    expect(requests.at(-1)?.searchParams.has('memberId')).toBe(false)
+  })
+
   it('empty_state', async () => {
     mockHoldings(view({ asOf: null, dates: [], accounts: [], rows: [] }))
     renderAppAt('/tenants/acme/finance/holdings')

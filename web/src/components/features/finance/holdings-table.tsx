@@ -185,9 +185,12 @@ function HoldingRow({
       </TableRow>
       {open && (
         <TableRow>
-          <TableCell colSpan={columnCount} className="grid gap-3 bg-muted/30">
-            <DetailList row={row} mutualFund={mutualFund} />
-            {merged && <PartsList row={row} accounts={accounts} />}
+          <TableCell colSpan={columnCount} className="bg-muted/30">
+            {/* The grid sits inside: a td that is not display:table-cell loses its colspan. */}
+            <div className="grid gap-3">
+              <DetailList row={row} mutualFund={mutualFund} />
+              {merged && <PartsList row={row} accounts={accounts} />}
+            </div>
           </TableCell>
         </TableRow>
       )}
@@ -219,50 +222,63 @@ export function HoldingsTable({
   /** Sorts by the clicked column, or flips it. */
   const onSort = (key: HoldingsSortKey) => setSort((current) => nextSort(current, key))
   const head = { sort, onSort }
-  const columnCount = 9 + (mutualFund ? 0 : 1) + (pledged ? 1 : 0) + (discrepant ? 1 : 0)
+  // The header cells, built once: the opened row's colSpan is their count, so it cannot drift.
+  const heads = [
+    <SortHead key="name" label="Name" sortKey="name" numeric={false} {...head} />,
+    <SortHead
+      key="kind"
+      label={mutualFund ? 'Type' : 'Sector'}
+      sortKey={mutualFund ? 'instrumentType' : 'sector'}
+      numeric={false}
+      className={WIDE}
+      {...head}
+    />,
+    <SortHead
+      key="quantity"
+      label={mutualFund ? 'Units' : 'Qty'}
+      sortKey="quantity"
+      className={WIDE}
+      {...head}
+    />,
+    !mutualFund && (
+      <SortHead key="longTerm" label="Long-term" sortKey="longTerm" className={WIDE} {...head} />
+    ),
+    pledged && (
+      <SortHead key="pledged" label="Pledged" sortKey="pledged" className={WIDE} {...head} />
+    ),
+    discrepant && (
+      <SortHead
+        key="discrepant"
+        label="Discrepant"
+        sortKey="discrepant"
+        className={WIDE}
+        {...head}
+      />
+    ),
+    <SortHead
+      key="average"
+      label={mutualFund ? 'Avg NAV' : 'Avg price'}
+      sortKey="average"
+      className={WIDE}
+      {...head}
+    />,
+    <SortHead
+      key="last"
+      label={mutualFund ? 'Last NAV' : 'Last close'}
+      sortKey="last"
+      className={WIDE}
+      {...head}
+    />,
+    <SortHead key="invested" label="Invested" sortKey="invested" className={WIDE} {...head} />,
+    <SortHead key="present" label="Current" sortKey="present" {...head} />,
+    <SortHead key="pnl" label="Gain" sortKey="pnl" {...head} />,
+    <SortHead key="pnlPct" label="Gain %" sortKey="pnlPct" className={WIDE} {...head} />,
+    <SortHead key="share" label="Share" sortKey="share" className={WIDE} {...head} />,
+  ].filter((cell) => cell !== false)
   return (
     <Table aria-label={title}>
       <TableHeader>
-        <TableRow>
-          <SortHead label="Name" sortKey="name" numeric={false} {...head} />
-          <SortHead
-            label={mutualFund ? 'Type' : 'Sector'}
-            sortKey={mutualFund ? 'instrumentType' : 'sector'}
-            numeric={false}
-            className={WIDE}
-            {...head}
-          />
-          <SortHead
-            label={mutualFund ? 'Units' : 'Qty'}
-            sortKey="quantity"
-            className={WIDE}
-            {...head}
-          />
-          {!mutualFund && (
-            <SortHead label="Long-term" sortKey="longTerm" className={WIDE} {...head} />
-          )}
-          {pledged && <SortHead label="Pledged" sortKey="pledged" className={WIDE} {...head} />}
-          {discrepant && (
-            <SortHead label="Discrepant" sortKey="discrepant" className={WIDE} {...head} />
-          )}
-          <SortHead
-            label={mutualFund ? 'Avg NAV' : 'Avg price'}
-            sortKey="average"
-            className={WIDE}
-            {...head}
-          />
-          <SortHead
-            label={mutualFund ? 'Last NAV' : 'Last close'}
-            sortKey="last"
-            className={WIDE}
-            {...head}
-          />
-          <SortHead label="Invested" sortKey="invested" className={WIDE} {...head} />
-          <SortHead label="Current" sortKey="present" {...head} />
-          <SortHead label="Gain" sortKey="pnl" {...head} />
-          <SortHead label="Gain %" sortKey="pnlPct" className={WIDE} {...head} />
-          <SortHead label="Share" sortKey="share" className={WIDE} {...head} />
-        </TableRow>
+        <TableRow>{heads}</TableRow>
       </TableHeader>
       <TableBody>
         {sorted.map((row) => (
@@ -273,7 +289,7 @@ export function HoldingsTable({
             mutualFund={mutualFund}
             pledged={pledged}
             discrepant={discrepant}
-            columnCount={columnCount}
+            columnCount={heads.length}
           />
         ))}
       </TableBody>

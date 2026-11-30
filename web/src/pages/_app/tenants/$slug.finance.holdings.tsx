@@ -185,7 +185,8 @@ function HoldingsPage() {
   ]
   const dates = holdings.data?.dates ?? []
   const dayChoices: Choice[] = dates.map((day) => ({ value: day, label: formatDay(day) }))
-  const picked = asOf !== undefined && dates.includes(asOf) ? asOf : (dates[0] ?? '')
+  // The snapshot actually served (a URL day between snapshots serves the one on or before it), not the URL's day.
+  const picked = holdings.data?.asOf ?? ''
 
   return (
     <div className="grid gap-6">
@@ -205,7 +206,11 @@ function HoldingsPage() {
                 onValueChange={(next) =>
                   void navigate({
                     to: '.',
-                    search: (previous) => ({ ...previous, asOf: next }),
+                    // The newest day is the latest view (no asOf), which is where staleness shows.
+                    search: (previous) => ({
+                      ...previous,
+                      asOf: next === dates[0] ? undefined : next,
+                    }),
                     replace: true,
                   })
                 }

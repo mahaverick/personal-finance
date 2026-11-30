@@ -426,7 +426,9 @@ describe('the household Statements page', () => {
     ).toBeInTheDocument()
     await user.upload(await screen.findByLabelText('Holdings export'), pdf('a.pdf'))
     expect(
-      await screen.findByText('a.pdf: A broker account takes an .xlsx holdings export.')
+      await screen.findByText(
+        'a.pdf: This account takes Zerodha holdings exports (.xlsx), not PDF statements.'
+      )
     ).toBeInTheDocument()
     expect(types).toEqual([])
     await user.upload(screen.getByLabelText('Holdings export'), xlsx('holdings.xlsx'))
@@ -436,6 +438,38 @@ describe('the household Statements page', () => {
       new File(['x'], 'again.xlsx', { type: 'application/octet-stream' })
     )
     await waitFor(() => expect(types).toEqual([XLSX, XLSX]))
+  })
+
+  it('a broker account without the holdings format takes PDFs, as the API decides', async () => {
+    const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    const broker: FinanceAccount = {
+      ...FINANCE_ACCOUNTS[0]!,
+      id: '81000000-0000-4000-8000-0000000000b2',
+      institution: 'other',
+      kind: 'broker',
+      statementFormat: null,
+      name: 'Other broker',
+      numberMask: '1234',
+    }
+    const types: string[] = []
+    server.use(
+      http.post(`${FINANCE}/accounts/:accountId/statements`, ({ request }) => {
+        types.push(request.headers.get('content-type') ?? '')
+        return ok({ ...testStatement(STATEMENT_IDS.uploaded), duplicate: false }, 'Uploaded.', 201)
+      })
+    )
+    const user = userEvent.setup({ applyAccept: false })
+
+    mockHousehold({ accounts: [broker] })
+    renderAppAt('/tenants/acme/finance/statements')
+    const input = await screen.findByLabelText('Statement PDFs')
+    await user.upload(input, new File(['x'], 'holdings.xlsx', { type: XLSX }))
+    expect(
+      await screen.findByText('holdings.xlsx: Only PDF files can be uploaded.')
+    ).toBeInTheDocument()
+    expect(types).toEqual([])
+    await user.upload(input, pdf('a.pdf'))
+    await waitFor(() => expect(types).toEqual(['application/pdf']))
   })
 
   it('marks a superseded holdings snapshot', async () => {

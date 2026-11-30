@@ -5,7 +5,11 @@ import { ChoiceSelect, type Choice } from '@/components/features/finance/choice-
 import { Note } from '@/components/shared/note'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
-import { STATEMENT_UPLOAD_MAX_BYTES, XLSX_CONTENT_TYPE } from '@/constants/finance'
+import {
+  HOLDINGS_FORMATS,
+  STATEMENT_UPLOAD_MAX_BYTES,
+  XLSX_CONTENT_TYPE,
+} from '@/constants/finance'
 import { messageFrom } from '@/lib/api-error'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
@@ -26,13 +30,22 @@ function isXlsx(file: File): boolean {
 }
 
 /**
- * Whether the account takes this file: a PDF for any account but a broker's,
- * and an `.xlsx` holdings export for a broker's alone.
+ * Whether the account reads holdings exports: decided by its statement
+ * format, as the API decides, not by its kind.
+ * @param account - The account.
+ */
+function takesHoldings(account: FinanceAccount | undefined): boolean {
+  return HOLDINGS_FORMATS.some((format) => format === account?.statementFormat)
+}
+
+/**
+ * Whether the account takes this file: an `.xlsx` holdings export for a
+ * holdings account, a PDF for any other.
  * @param file - The chosen file.
  * @param account - The account it goes to.
  */
 function isAcceptedFile(file: File, account: FinanceAccount | undefined): boolean {
-  return account?.kind === 'broker' ? isXlsx(file) : isPdf(file)
+  return takesHoldings(account) ? isXlsx(file) : isPdf(file)
 }
 
 /**
@@ -43,8 +56,8 @@ function isAcceptedFile(file: File, account: FinanceAccount | undefined): boolea
  */
 function refusalFor(file: File, account: FinanceAccount | undefined): string | null {
   if (!isAcceptedFile(file, account)) {
-    return account?.kind === 'broker'
-      ? 'A broker account takes an .xlsx holdings export.'
+    return takesHoldings(account)
+      ? 'This account takes Zerodha holdings exports (.xlsx), not PDF statements.'
       : 'Only PDF files can be uploaded.'
   }
   if (file.size > STATEMENT_UPLOAD_MAX_BYTES) return 'This file is over 15 MB.'
@@ -53,7 +66,7 @@ function refusalFor(file: File, account: FinanceAccount | undefined): string | n
 }
 
 /**
- * Uploads statement PDFs, or a holdings export (`.xlsx`) for a broker account, to one account. A real file input (several PDFs at
+ * Uploads statement PDFs, or a holdings export (`.xlsx`) for a holdings account, to one account. A real file input (several PDFs at
  * once) is the control; the dashed area around it also takes a drop. Files go
  * one after the other, since the API limits writes, and each is answered on
  * its own: a new statement and a duplicate ("Already imported") raise toasts,
@@ -83,7 +96,7 @@ export function StatementUpload({
     label: `${account.name} ••••${account.numberMask}`,
   }))
   const account = accounts.find((a) => a.id === target)
-  const broker = account?.kind === 'broker'
+  const holdings = takesHoldings(account)
 
   /** Sends each file in turn, then reports what could not be sent. */
   const send = async (files: File[]) => {
@@ -164,11 +177,11 @@ export function StatementUpload({
         )}
       >
         <IconUpload aria-hidden="true" className="size-5 text-muted-foreground" />
-        <Label htmlFor={inputId}>{broker ? 'Holdings export' : 'Statement PDFs'}</Label>
+        <Label htmlFor={inputId}>{holdings ? 'Holdings export' : 'Statement PDFs'}</Label>
         <input
           id={inputId}
           type="file"
-          accept={broker ? `.xlsx,${XLSX_CONTENT_TYPE}` : 'application/pdf'}
+          accept={holdings ? `.xlsx,${XLSX_CONTENT_TYPE}` : 'application/pdf'}
           multiple
           disabled={progress !== null}
           className="max-w-full text-sm file:mr-3 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-1.5 file:text-sm file:font-medium"
@@ -179,11 +192,11 @@ export function StatementUpload({
           }}
         />
         <p className="text-muted-foreground">
-          {broker
+          {holdings
             ? 'Zerodha Console → Portfolio → Holdings → Download (XLSX)'
             : 'Choose PDFs, or drop them here. Up to 15 MB each.'}
         </p>
-        {broker && (
+        {holdings && (
           <p className="text-muted-foreground">Choose the file, or drop it here. Up to 15 MB.</p>
         )}
       </div>

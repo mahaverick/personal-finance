@@ -148,5 +148,6 @@ export const holdingsSearchSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
     .catch(undefined),
-  memberId: z.string().min(1).max(64).optional().catch(undefined),
+  // The API takes only a uuid; anything else would make the page an error, so it means everyone.
+  memberId: z.uuid().optional().catch(undefined),
 })

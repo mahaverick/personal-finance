@@ -43,6 +43,11 @@ export const FINANCE_STATEMENT_FORMATS = [
 /** One of `FINANCE_STATEMENT_FORMATS`. */
 export type FinanceStatementFormat = (typeof FINANCE_STATEMENT_FORMATS)[number]
 
+/** The formats read from an `.xlsx` holdings export rather than a PDF statement (the API's `HOLDINGS_FORMATS`). */
+export const HOLDINGS_FORMATS = [
+  'zerodha_holdings',
+] as const satisfies readonly FinanceStatementFormat[]
+
 /** The institution and kind each statement format belongs to. */
 export const STATEMENT_FORMAT_ACCOUNTS: Record<
   FinanceStatementFormat,
