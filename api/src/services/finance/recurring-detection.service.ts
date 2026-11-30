@@ -1,4 +1,3 @@
-import { sql } from 'drizzle-orm'
 /**
  * @file Recurring detection: suggests expected items (rent, a salary, an EMI,
  * a yearly premium) from the last year of a household's savings account
@@ -9,9 +8,15 @@ import { sql } from 'drizzle-orm'
  * 380 days apart within 25%. A group already covered by any non-deleted item
  * of the same account, direction and merchant, dismissed ones included, is
  * left alone, so a dismissal is permanent. Card payments, interest, fees and
- * refunds never count. The day arithmetic is on calendar days, so the
+ * refunds never count. Lines are read for 400 days so a yearly pair can be
+ * 380 days apart; the monthly rules keep their own 120 and 365 day windows.
+ * A pattern must still be live: a monthly one ends within 45 days of its
+ * account's latest line (statements lag behind today, so recency is measured
+ * against the account, not the clock), a yearly one within 400. A suggestion
+ * never starts before today. The day arithmetic is on calendar days, so the
  * household's time zone only decides "today".
  */
+import { sql } from 'drizzle-orm'
 import {
   FINANCE_ALERT_TIME_ZONE,
   EXPECTED_ITEM_MERCHANT_MAX_LENGTH,
@@ -33,6 +38,9 @@ import {
 const itemRepository = new FinanceExpectedItemRepository()
 
 const YEAR_DAYS = 365
+const LOOKBACK_DAYS = 400
+const MONTHLY_LIVE_DAYS = 45
+const YEARLY_LIVE_DAYS = 400
 const MONTHLY_RECENT_DAYS = 120
 const MONTHLY_MIN_RECENT = 3
 const MONTHLY_MIN_IN_YEAR = 4
@@ -146,19 +154,25 @@ function trailingMonthlyRun(lines: DetectionLine[]): DetectionLine[] {
 
 /**
  * The schedule and amount a group of lines follows, if it follows one.
- * @param lines - One group's lines within the year, oldest first.
+ * @param lines - One group's lines within the lookback, oldest first.
  * @param today - `YYYY-MM-DD`.
+ * @param accountLatest - The day of the account's latest candidate line.
  * @returns The schedule and amount, or null.
  */
 function patternOf(
   lines: DetectionLine[],
-  today: string
+  today: string,
+  accountLatest: string
 ): { schedule: ExpectedItemSchedule; amountMinor: number; sample: DetectionLine[] } | null {
-  const run = trailingMonthlyRun(lines)
+  const yearFrom = addDays(today, -YEAR_DAYS)
+  const run = trailingMonthlyRun(lines.filter((line) => line.postedOn >= yearFrom))
   const recentFrom = addDays(today, -MONTHLY_RECENT_DAYS)
   const recent = run.filter((line) => line.postedOn >= recentFrom).length
   const amounts = run.map((line) => line.amountMinor)
+  const latestRun = run.at(-1)
   if (
+    latestRun &&
+    daysBetween(latestRun.postedOn, accountLatest) <= MONTHLY_LIVE_DAYS &&
     (recent >= MONTHLY_MIN_RECENT || run.length >= MONTHLY_MIN_IN_YEAR) &&
     isWithinDrift(amounts, MONTHLY_DRIFT_PERCENT)
   ) {
@@ -173,6 +187,7 @@ function patternOf(
   if (previous && latest) {
     const gap = daysBetween(previous.postedOn, latest.postedOn)
     if (
+      daysBetween(latest.postedOn, accountLatest) <= YEARLY_LIVE_DAYS &&
       gap >= YEARLY_GAP.min &&
       gap <= YEARLY_GAP.max &&
       isWithinDrift([previous.amountMinor, latest.amountMinor], YEARLY_DRIFT_PERCENT)
@@ -193,29 +208,33 @@ function patternOf(
 
 /**
  * The recurring patterns in a household's lines. Pure.
- * @param lines - Candidate lines in any order; only the last 365 days up to today count.
+ * @param lines - Candidate lines in any order; only the last 400 days up to today count.
  * @param today - `YYYY-MM-DD`.
  * @returns One suggestion per account, direction and merchant that follows a pattern.
  */
 export function detectPatterns(lines: DetectionLine[], today: string): DetectedPattern[] {
-  const from = addDays(today, -YEAR_DAYS)
+  const from = addDays(today, -LOOKBACK_DAYS)
   const groups = new Map<string, DetectionLine[]>()
   const ordered = lines
     .filter((line) => line.postedOn >= from && line.postedOn <= today)
     .toSorted((a, b) => a.postedOn.localeCompare(b.postedOn))
+  const accountLatest = new Map<string, string>()
   for (const line of ordered) {
     const key = JSON.stringify([line.accountId, line.direction, line.merchant])
-    groups.set(key, [...(groups.get(key) ?? []), line])
+    const group = groups.get(key)
+    if (group) group.push(line)
+    else groups.set(key, [line])
+    accountLatest.set(line.accountId, line.postedOn)
   }
   const patterns: DetectedPattern[] = []
   for (const group of groups.values()) {
-    const found = patternOf(group, today)
+    const found = patternOf(group, today, accountLatest.get(group[0]!.accountId)!)
     if (!found) continue
     const latest = group.at(-1)!
     const after = addDays(latest.postedOn, 1)
     const startsOn = nextOccurrence(
       { schedule: found.schedule, startsOn: after, endsOn: null },
-      after
+      after > today ? after : today
     )
     if (startsOn === null) continue
     patterns.push({
@@ -246,7 +265,7 @@ async function detectIn(tenantId: string, today: string, tx: DbExecutor): Promis
   )
   const lines = await itemRepository.listDetectionLines(
     tenantId,
-    addDays(today, -YEAR_DAYS),
+    addDays(today, -LOOKBACK_DAYS),
     today,
     tx
   )

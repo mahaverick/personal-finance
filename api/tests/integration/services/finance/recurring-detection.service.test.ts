@@ -7,14 +7,19 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { Response } from 'supertest'
-import { afterEach, describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createApp } from '@/app'
 import type { Tenant } from '@/database/models/tenant.model'
+import { FinanceExpectedItemRepository } from '@/repositories/finance-expected-item.repository'
 import { TenantRepository } from '@/repositories/tenant.repository'
 import { UserMembershipRepository } from '@/repositories/user-membership.repository'
 import { sql } from '@/services/database.service'
 import { reconcileQuietly } from '@/services/finance/finance-reconcile.service'
-import { detectRecurring } from '@/services/finance/recurring-detection.service'
+import {
+  detectRecurring,
+  detectRecurringQuietly,
+} from '@/services/finance/recurring-detection.service'
+import { logger } from '@/services/logger.service'
 import { truncateAuditLogs } from '../../../helpers/audit-log'
 import { createTrackedUser, deleteTrackedUsers } from '../../../helpers/platform-users'
 import { request } from '../../../helpers/request'
@@ -272,6 +277,22 @@ describe('detectRecurring', () => {
 
     const stored = await items(h)
     expect(stored.map((row) => [row.name, row.status])).toEqual([['FAKESHOP RENT', 'suggested']])
+  })
+})
+
+describe('detectRecurringQuietly', () => {
+  it('swallows_and_logs_a_failure', async () => {
+    const failure = new Error('boom')
+    const read = vi
+      .spyOn(FinanceExpectedItemRepository.prototype, 'listDetectionLines')
+      .mockRejectedValue(failure)
+    const log = vi.spyOn(logger, 'error').mockImplementation(() => logger)
+
+    await expect(detectRecurringQuietly('tenant-x')).resolves.toBeUndefined()
+
+    expect(log).toHaveBeenCalledWith(expect.any(String), { error: failure, tenantId: 'tenant-x' })
+    read.mockRestore()
+    log.mockRestore()
   })
 })
 

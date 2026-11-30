@@ -198,4 +198,47 @@ describe('detectPatterns', () => {
 
     expect(detectPatterns(lines, TODAY)).toEqual([])
   })
+
+  it('yearly_pair_367_days_apart_is_suggested', () => {
+    const lines = [
+      line('2026-06-15', 1_800_000, { merchant: 'TEST INSURANCE' }),
+      line('2027-06-17', 1_800_000, { merchant: 'TEST INSURANCE' }),
+    ]
+
+    expect(detectPatterns(lines, TODAY)[0]?.schedule).toEqual({
+      kind: 'yearly',
+      month: 6,
+      day: 17,
+    })
+  })
+
+  it('stale_monthly_pattern_not_suggested', () => {
+    const stopped = ['2026-11-05', '2026-12-05', '2027-01-05', '2027-02-05'].map((day) =>
+      line(day, 1_000_000)
+    )
+    const live = line('2027-06-10', 300_000, { merchant: 'FAKESHOP' })
+
+    expect(detectPatterns([...stopped, live], TODAY)).toEqual([])
+  })
+
+  it('statement_lag_still_suggests_a_live_pattern', () => {
+    const lagged = ['2027-01-05', '2027-02-05', '2027-03-05', '2027-04-05'].map((day) =>
+      line(day, 1_000_000)
+    )
+    const other = line('2027-05-20', 300_000, { merchant: 'FAKESHOP' })
+
+    const patterns = detectPatterns([...lagged, other], '2027-06-20')
+
+    expect(patterns).toHaveLength(1)
+    expect(patterns[0]?.startsOn).toBe('2027-07-05')
+  })
+
+  it('starts_on_is_never_before_today', () => {
+    const lines = ['2027-01-05', '2027-02-05', '2027-03-05', '2027-04-05'].map((day) =>
+      line(day, 1_000_000)
+    )
+
+    expect(detectPatterns(lines, '2027-06-20')[0]?.startsOn).toBe('2027-07-05')
+    expect(detectPatterns(lines, '2027-06-05')[0]?.startsOn).toBe('2027-06-05')
+  })
 })
