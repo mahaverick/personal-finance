@@ -55,6 +55,7 @@ interface Overview {
   month: string
   dataThrough: { accountId: string; name: string; periodEnd: string | null }[]
   uncoveredAccountIds: string[]
+  partialAccountIds: string[]
   budgets: BudgetRow[]
 }
 
@@ -374,22 +375,27 @@ describe('finance budgets', () => {
     const accounts = await sql<{ id: string }[]>`
       insert into finance_accounts (tenant_id, institution, kind, name, number_mask)
       values (${h.tenant.id}, 'hdfc', 'credit_card', 'Behind Card', '1111'),
-             (${h.tenant.id}, 'hdfc', 'credit_card', 'Empty Card', '2222')
+             (${h.tenant.id}, 'hdfc', 'credit_card', 'Empty Card', '2222'),
+             (${h.tenant.id}, 'hdfc', 'credit_card', 'Old Card', '3333')
       returning id`
     await sql`
       insert into finance_statements (tenant_id, account_id, file_key, file_sha256, byte_size, status, period_end)
-      values (${h.tenant.id}, ${accounts[0]!.id}, ${`k/${randomUUID()}`}, ${randomUUID().replaceAll('-', '').repeat(2)}, 1, 'imported', '2026-03-15')`
+      values (${h.tenant.id}, ${accounts[0]!.id}, ${`k/${randomUUID()}`}, ${randomUUID().replaceAll('-', '').repeat(2)}, 1, 'imported', '2026-03-15'),
+             (${h.tenant.id}, ${accounts[2]!.id}, ${`k/${randomUUID()}`}, ${randomUUID().replaceAll('-', '').repeat(2)}, 1, 'imported', '2026-02-28')`
 
     const response = await listBudgets(h, '2026-03')
 
     const overview = data<Overview>(response)
+    // No statement reaches 1 March: none. One ends inside March: partial.
     expect(overview.uncoveredAccountIds.toSorted()).toEqual(
-      [accounts[0]!.id, accounts[1]!.id].toSorted()
+      [accounts[1]!.id, accounts[2]!.id].toSorted()
     )
+    expect(overview.partialAccountIds).toEqual([accounts[0]!.id])
     expect(overview.dataThrough).toEqual(
       expect.arrayContaining([
         { accountId: accounts[0]!.id, name: 'Behind Card', periodEnd: '2026-03-15' },
         { accountId: accounts[1]!.id, name: 'Empty Card', periodEnd: null },
+        { accountId: accounts[2]!.id, name: 'Old Card', periodEnd: '2026-02-28' },
         { accountId: h.accountId, name: 'Joint Savings', periodEnd: '2099-12-31' },
       ])
     )

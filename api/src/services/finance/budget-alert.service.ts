@@ -86,6 +86,7 @@ function previousMonth(month: string): string {
  * The budget alerts that hold now and are not recorded yet, for one month.
  * @param tenantId - The household.
  * @param month - `YYYY-MM`.
+ * @param today - Today, `YYYY-MM-DD` (Asia/Kolkata).
  * @param keys - The household's dedupe keys.
  * @param createdAt - When each budget was created.
  * @returns The alerts.
@@ -93,13 +94,14 @@ function previousMonth(month: string): string {
 async function decideBudgets(
   tenantId: string,
   month: string,
+  today: string,
   keys: ReadonlySet<string>,
   createdAt: ReadonlyMap<string, Date>
 ): Promise<Candidate[]> {
   const candidates: Candidate[] = []
   const [year, number] = month.split('-').map(Number) as [number, number]
   const lastDay = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10)
-  for (const budget of await budgetProgress(tenantId, month)) {
+  for (const budget of await budgetProgress(tenantId, month, today)) {
     // A budget made after the month ended never alerts about it.
     const created = createdAt.get(budget.id)
     if (created !== undefined && isoDayInZone(created, FINANCE_ALERT_TIME_ZONE) > lastDay) continue
@@ -140,7 +142,9 @@ async function decideBudgets(
 }
 
 /**
- * The spend-target alerts that hold now and are not recorded yet.
+ * The spend-target alerts that hold now and are not recorded yet. A target
+ * whose account has no imported statement inside the period has no pace yet,
+ * so it is never reported behind.
  * @param tenantId - The household.
  * @param today - Today, `YYYY-MM-DD`.
  * @param keys - The household's dedupe keys.
@@ -156,7 +160,8 @@ async function decideTargets(
   for (const target of await targetProgress(tenantId, today)) {
     const behindKey = `target-behind:${target.id}:${month}`
     const reachedKey = `target-reached:${target.id}`
-    if (target.status === 'behind' && !keys.has(behindKey)) {
+    // Without a statement inside the period there is no pace to judge: no behind alert.
+    if (target.status === 'behind' && target.hasPeriodData && !keys.has(behindKey)) {
       candidates.push({
         kind: 'spend_target_behind',
         dedupeKey: behindKey,
@@ -226,8 +231,8 @@ export async function evaluateBudgetAlerts(
   const keys = await alertRepository.listKeys(tenantId)
   const createdAt = await alertRepository.budgetCreatedAt(tenantId)
   const candidates = [
-    ...(await decideBudgets(tenantId, month, keys, createdAt)),
-    ...(await decideBudgets(tenantId, previousMonth(month), keys, createdAt)),
+    ...(await decideBudgets(tenantId, month, today, keys, createdAt)),
+    ...(await decideBudgets(tenantId, previousMonth(month), today, keys, createdAt)),
     ...(await decideTargets(tenantId, today, keys)),
   ]
   const recorded = await record(tenantId, candidates)

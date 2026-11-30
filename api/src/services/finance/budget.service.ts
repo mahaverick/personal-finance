@@ -61,9 +61,17 @@ interface BudgetDataThrough {
 export interface BudgetsOverview {
   month: string
   dataThrough: BudgetDataThrough[]
+  /** Accounts with no imported statement reaching the month's first day (coverage `none`). */
   uncoveredAccountIds: string[]
+  /** Accounts whose latest statement ends inside the month, before its last day or today (coverage `partial`). */
+  partialAccountIds: string[]
   budgets: BudgetProgress[]
 }
+
+/**
+ * How far an account's imported statements reach into a month.
+ */
+type CoverageStatus = 'covered' | 'partial' | 'none'
 
 /**
  * The household's current month, `YYYY-MM`, by the Asia/Kolkata calendar.
@@ -115,20 +123,40 @@ function displayPct(spentMinor: number, amountMinor: number): number {
 }
 
 /**
+ * How far an account's statements reach into a month. Pure.
+ * @param periodEnd - The last day of the account's imported statements, or null.
+ * @param month - `YYYY-MM`.
+ * @param today - Today, `YYYY-MM-DD` (Asia/Kolkata).
+ * @returns `none` when no statement reaches the month's first day; `partial` when the latest
+ * ends inside the month before its last day (before today, in the current month); else `covered`.
+ */
+export function coverageStatus(
+  periodEnd: string | null,
+  month: string,
+  today: string
+): CoverageStatus {
+  const span = monthSpan(month).month
+  const needed = today.slice(0, 7) === month ? today : span.to
+  if (periodEnd === null || periodEnd < span.from) return 'none'
+  return periodEnd < needed ? 'partial' : 'covered'
+}
+
+/**
  * Every live budget's progress in a month.
  * @param tenantId - The household.
  * @param month - `YYYY-MM`.
+ * @param today - Today, `YYYY-MM-DD` (Asia/Kolkata); decides whether the month is the current one.
  * @param executor - Where to run the queries. Defaults to the pool.
  * @returns The budgets by category then person; `expectedByTodayMinor` is set only in the current month.
  */
 export async function budgetProgress(
   tenantId: string,
   month: string,
+  today: string,
   executor?: DbExecutor
 ): Promise<BudgetProgress[]> {
   const span = monthSpan(month)
   const rows = await budgetRepository.spendByBudget(tenantId, span.month, span.before, executor)
-  const today = isoDayInZone(new Date(), FINANCE_ALERT_TIME_ZONE)
   const isCurrent = today.slice(0, 7) === month
   const dayOfMonth = Number(today.slice(8, 10))
   return rows.map((row) => ({
@@ -140,30 +168,35 @@ export async function budgetProgress(
 }
 
 /**
- * The budgets page's data: progress plus which accounts' statements reach the month.
- * An account is uncovered when none of its imported statements reaches the
- * month's last day (today, in the current month).
+ * The budgets page's data: progress plus how far each account's statements
+ * reach the month (see `coverageStatus`): `uncoveredAccountIds` lists the
+ * accounts with none, `partialAccountIds` those that stop inside it. Today is
+ * read once and used for both.
  * @param tenantId - The household.
  * @param month - `YYYY-MM`, the current month when absent.
  * @returns The overview.
  */
-export async function getBudgets(
-  tenantId: string,
-  month: string = currentMonth()
-): Promise<BudgetsOverview> {
-  const span = monthSpan(month)
+export async function getBudgets(tenantId: string, month?: string): Promise<BudgetsOverview> {
+  const today = isoDayInZone(new Date(), FINANCE_ALERT_TIME_ZONE)
+  const shown = month ?? today.slice(0, 7)
   const [budgets, dataThrough] = await Promise.all([
-    budgetProgress(tenantId, month),
+    budgetProgress(tenantId, shown, today),
     budgetRepository.accountCoverage(tenantId),
   ])
-  const today = isoDayInZone(new Date(), FINANCE_ALERT_TIME_ZONE)
-  const needed = today.slice(0, 7) === month ? today : span.month.to
+  /**
+   * The accounts whose coverage of the month is `status`.
+   * @param status - The coverage.
+   * @returns Their ids.
+   */
+  const withStatus = (status: CoverageStatus): string[] =>
+    dataThrough
+      .filter((account) => coverageStatus(account.periodEnd, shown, today) === status)
+      .map((account) => account.accountId)
   return {
-    month,
+    month: shown,
     dataThrough,
-    uncoveredAccountIds: dataThrough
-      .filter((account) => account.periodEnd === null || account.periodEnd < needed)
-      .map((account) => account.accountId),
+    uncoveredAccountIds: withStatus('none'),
+    partialAccountIds: withStatus('partial'),
     budgets,
   }
 }

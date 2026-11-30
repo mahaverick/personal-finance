@@ -28,10 +28,11 @@ export type FinanceSpendTargetChanges = Partial<
 >
 
 /**
- * A live target with its account's name.
+ * A live target with its account's name and kind.
  */
 export interface SpendTargetRow extends FinanceSpendTarget {
   accountName: string
+  accountKind: string
 }
 
 /**
@@ -147,7 +148,11 @@ export class FinanceSpendTargetRepository {
    */
   async listLive(tenantId: string, executor: DbExecutor = db): Promise<SpendTargetRow[]> {
     const rows = await executor
-      .select({ target, accountName: financeAccountModel.name })
+      .select({
+        target,
+        accountName: financeAccountModel.name,
+        accountKind: financeAccountModel.kind,
+      })
       .from(target)
       .innerJoin(
         financeAccountModel,
@@ -159,7 +164,11 @@ export class FinanceSpendTargetRepository {
       )
       .where(liveIn(tenantId))
       .orderBy(asc(target.endsOn), asc(target.name), asc(target.id))
-    return rows.map((row) => ({ ...row.target, accountName: row.accountName }))
+    return rows.map((row) => ({
+      ...row.target,
+      accountName: row.accountName,
+      accountKind: row.accountKind,
+    }))
   }
 
   /**

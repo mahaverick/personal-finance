@@ -61,7 +61,10 @@ export interface TargetProgressInput {
   endsOn: string
   today: string
   spentMinor: number
-  recentNinetyDayMinor: number
+  /** The last day of the account's imported statements; null before the first. */
+  dataThrough: string | null
+  /** What was spent inside `recentWindow(startsOn, endsOn, dataThrough)`. */
+  recentMinor: number
 }
 
 /**
@@ -75,6 +78,10 @@ export interface TargetProgressFigures {
   recentMonthlyMinor: number
   projectedMinor: number
   status: SpendTargetStatus
+  /** False while no imported statement reaches into the period: no recent pace, no behind alert. */
+  hasPeriodData: boolean
+  /** Ended short while the statement reaching the last day is not imported yet: not final. */
+  awaitingFinalStatement: boolean
 }
 
 /**
@@ -85,6 +92,7 @@ export interface TargetProgress extends TargetProgressFigures {
   name: string
   accountId: string
   accountName: string
+  accountKind: string
   amountMinor: number
   startsOn: string
   endsOn: string
@@ -113,25 +121,73 @@ function dayText(number: number): string {
 }
 
 /**
+ * The days a target's recent pace is read over: the last 90 days ending at
+ * the account's `dataThrough` (or the period's end, if sooner), clipped to the
+ * period's start. Pure.
+ * @param startsOn - The period's first day.
+ * @param endsOn - The period's last day.
+ * @param dataThrough - The last day of the account's imported statements.
+ * @returns The window, or null when no imported statement reaches into the period.
+ */
+export function recentWindow(
+  startsOn: string,
+  endsOn: string,
+  dataThrough: string | null
+): { from: string; to: string } | null {
+  if (dataThrough === null) return null
+  const to = dataThrough < endsOn ? dataThrough : endsOn
+  if (to < startsOn) return null
+  const earliest = dayText(dayNumber(to) - (SPEND_TARGET_RECENT_DAYS - 1))
+  return { from: earliest > startsOn ? earliest : startsOn, to }
+}
+
+/**
  * The pace of a target as of a day. Pure.
- * @param input - The amount, period, today, spending, and the last 90 days' spending.
+ *
+ * Two horizons, on purpose:
+ * - `monthsLeft` and `requiredMonthlyMinor` (what the page shows as "Needs")
+ *   count from today, the time the household still has.
+ * - `projectedMinor`, and so the status, count from the day after
+ *   `dataThrough` (or the period's start, if later): spending after the last
+ *   imported statement is unknown, so it is projected at the recent pace
+ *   rather than counted as ₹0. Without `dataThrough` it counts from today.
+ * The status is `on_track` exactly when the returned `projectedMinor` reaches
+ * the amount, so the page's "Projected" and its badge never disagree; "Needs"
+ * may sit above "Recent" on a target that is on track because the unknown days
+ * since the last statement are projected too.
+ *
+ * The recent pace is the recent window's spending over the window's own length
+ * in months (days / 30.44, at least 1), so a young target is not understated;
+ * with no window (`hasPeriodData` false) it is 0.
+ * @param input - The amount, period, today, spending, `dataThrough` and the window's spending.
  * @returns The figures. `monthsLeft` is 0 once the period is over and at least 1 while it is open;
  * `requiredMonthlyMinor` is null once reached or over; the status is, in order, `reached`,
  * `not_started`, `ended_short`, `on_track` (projection reaches the amount) or `behind`.
  */
 export function computeTargetProgress(input: TargetProgressInput): TargetProgressFigures {
-  const { amountMinor, spentMinor, today } = input
-  const isOver = today > input.endsOn
-  const from = today < input.startsOn ? input.startsOn : today
-  const daysLeft = dayNumber(input.endsOn) - dayNumber(from) + 1
+  const { amountMinor, spentMinor, today, startsOn, endsOn, dataThrough } = input
+  const isOver = today > endsOn
+  const from = today < startsOn ? startsOn : today
+  const daysLeft = dayNumber(endsOn) - dayNumber(from) + 1
   const monthsLeft = isOver ? 0 : Math.max(1, daysLeft / DAYS_PER_MONTH)
   const remainingMinor = Math.max(amountMinor - spentMinor, 0)
   const isReached = spentMinor >= amountMinor
-  const recentMonthlyMinor = Math.round(input.recentNinetyDayMinor / 3)
-  const projectedMinor = Math.round(spentMinor + recentMonthlyMinor * monthsLeft)
+  const window = recentWindow(startsOn, endsOn, dataThrough)
+  const windowMonths =
+    window === null
+      ? 0
+      : Math.max(1, (dayNumber(window.to) - dayNumber(window.from) + 1) / DAYS_PER_MONTH)
+  const recentMonthlyMinor = window === null ? 0 : Math.round(input.recentMinor / windowMonths)
+  const afterData = dataThrough === null ? from : dayText(dayNumber(dataThrough) + 1)
+  const horizonFrom = afterData < startsOn ? startsOn : afterData
+  const horizonMonths = Math.max(
+    0,
+    (dayNumber(endsOn) - dayNumber(horizonFrom) + 1) / DAYS_PER_MONTH
+  )
+  const projectedMinor = Math.round(spentMinor + recentMonthlyMinor * horizonMonths)
   let status: SpendTargetStatus = 'behind'
   if (isReached) status = 'reached'
-  else if (today < input.startsOn) status = 'not_started'
+  else if (today < startsOn) status = 'not_started'
   else if (isOver) status = 'ended_short'
   else if (projectedMinor >= amountMinor) status = 'on_track'
   return {
@@ -142,29 +198,10 @@ export function computeTargetProgress(input: TargetProgressInput): TargetProgres
     recentMonthlyMinor,
     projectedMinor,
     status,
+    hasPeriodData: window !== null,
+    awaitingFinalStatement:
+      status === 'ended_short' && (dataThrough === null || dataThrough < endsOn),
   }
-}
-
-/**
- * The days a target's recent pace is read over: the last 90 days ending at
- * the account's `dataThrough`, clipped to the period.
- * @param id - The target.
- * @param startsOn - The period's first day.
- * @param endsOn - The period's last day.
- * @param dataThrough - The last day of the account's imported statements.
- * @returns The window; empty when there is no data inside the period.
- */
-function recentWindow(
-  id: string,
-  startsOn: string,
-  endsOn: string,
-  dataThrough: string | null
-): RecentWindow {
-  if (dataThrough === null) return { id, from: null, to: null }
-  const to = dataThrough < endsOn ? dataThrough : endsOn
-  if (to < startsOn) return { id, from: null, to: null }
-  const earliest = dayText(dayNumber(to) - (SPEND_TARGET_RECENT_DAYS - 1))
-  return { id, from: earliest > startsOn ? earliest : startsOn, to }
 }
 
 /**
@@ -184,9 +221,10 @@ export async function targetProgress(
   if (targets.length === 0) return []
   const coverage = await budgetRepository.accountCoverage(tenantId, executor)
   const dataThroughOf = new Map(coverage.map((row) => [row.accountId, row.periodEnd]))
-  const windows = targets.map((row) =>
-    recentWindow(row.id, row.startsOn, row.endsOn, dataThroughOf.get(row.accountId) ?? null)
-  )
+  const windows: RecentWindow[] = targets.map((row) => {
+    const window = recentWindow(row.startsOn, row.endsOn, dataThroughOf.get(row.accountId) ?? null)
+    return { id: row.id, from: window?.from ?? null, to: window?.to ?? null }
+  })
   const starts = targets.map((row) => row.startsOn).toSorted()
   const ends = targets.map((row) => row.endsOn).toSorted()
   const span = { from: starts[0]!, to: ends.at(-1)! }
@@ -200,6 +238,7 @@ export async function targetProgress(
       name: row.name,
       accountId: row.accountId,
       accountName: row.accountName,
+      accountKind: row.accountKind,
       amountMinor: row.amountMinor,
       startsOn: row.startsOn,
       endsOn: row.endsOn,
@@ -213,7 +252,8 @@ export async function targetProgress(
         endsOn: row.endsOn,
         today,
         spentMinor,
-        recentNinetyDayMinor: spent?.recentMinor ?? 0,
+        dataThrough: dataThroughOf.get(row.accountId) ?? null,
+        recentMinor: spent?.recentMinor ?? 0,
       }),
     }
   })

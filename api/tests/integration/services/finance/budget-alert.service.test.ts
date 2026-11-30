@@ -473,6 +473,23 @@ describe('spend target alerts', () => {
     expect(notices[0]?.body).toContain('Test card target: ₹10,000 reached.')
   })
 
+  it('no_behind_alert_without_statement_data_in_the_period', async () => {
+    const h = await home()
+    await addTarget(h, 1_200_000, '2026-04-01', '2027-03-31')
+    // The card has no imported statement at all.
+    await sql`delete from finance_statements where id = ${h.cardStatementId}`
+
+    await evaluateBudgetAlerts(h.tenant.id, NOW)
+    expect(await alertsOf(h)).toEqual([])
+
+    // A statement that ends before the period starts still leaves it without data.
+    await sql`
+      insert into finance_statements (tenant_id, account_id, file_key, file_sha256, byte_size, status, period_end)
+      values (${h.tenant.id}, ${h.cardId}, ${`k/${randomUUID()}`}, ${randomUUID().replaceAll('-', '').repeat(2)}, 1, 'imported', '2026-03-20')`
+    await evaluateBudgetAlerts(h.tenant.id, NOW)
+    expect(await alertsOf(h)).toEqual([])
+  })
+
   it('no_alert_outside_period', async () => {
     const h = await home()
     await addTarget(h, 1_200_000, '2027-01-01', '2027-03-31')

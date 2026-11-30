@@ -38,6 +38,7 @@ interface TargetRow {
   name: string
   accountId: string
   accountName: string
+  accountKind: string
   amountMinor: number
   startsOn: string
   endsOn: string
@@ -52,6 +53,8 @@ interface TargetRow {
   recentMonthlyMinor: number
   projectedMinor: number
   status: string
+  hasPeriodData: boolean
+  awaitingFinalStatement: boolean
 }
 
 /**
@@ -219,6 +222,7 @@ describe('finance spend targets', () => {
         name: 'Card target',
         accountId: h.accountId,
         accountName: 'FAKESHOP Card',
+        accountKind: 'credit_card',
         amountMinor: 120_000_000,
         startsOn: '2026-01-01',
         endsOn: '2026-12-31',
@@ -300,7 +304,9 @@ describe('finance spend targets', () => {
 
     const [target] = data<{ targets: TargetRow[] }>(response).targets
     expect(target?.spentMinor).toBe(950_000)
-    expect(target?.recentMonthlyMinor).toBe(50_000)
+    // 150,000 over the 90-day window's 90 / 30.44 months.
+    expect(target?.recentMonthlyMinor).toBe(Math.round(150_000 / (90 / 30.44)))
+    expect(target?.hasPeriodData).toBe(true)
   })
 
   it('removed_account_excluded', async () => {
