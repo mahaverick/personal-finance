@@ -23,6 +23,7 @@ import { HttpError } from '@/errors/http-error'
 import { notFoundError } from '@/errors/not-found-errors'
 import { addStatementImportJob } from '@/jobs/statement-import.job'
 import { FinanceAccountRepository } from '@/repositories/finance-account.repository'
+import { FinanceHoldingRepository } from '@/repositories/finance-holding.repository'
 import { FinanceStatementRepository } from '@/repositories/finance-statement.repository'
 import { record } from '@/services/audit.service'
 import { withTransaction } from '@/services/database.service'
@@ -37,6 +38,7 @@ import type { StatementListQuery } from '@/validators/finance.validators'
 
 const accountRepository = new FinanceAccountRepository()
 const statementRepository = new FinanceStatementRepository()
+const holdingRepository = new FinanceHoldingRepository()
 
 /**
  * The object key of a statement's file.
@@ -175,6 +177,23 @@ export async function listStatements(
 }
 
 /**
+ * Which holdings uploads among these statements were replaced by a later
+ * upload for the same account and date.
+ * @param tenantId - The household.
+ * @param statements - The statements being shown.
+ * @returns The ids of the superseded ones.
+ */
+export async function supersededStatementIds(
+  tenantId: string,
+  statements: FinanceStatement[]
+): Promise<Set<string>> {
+  return holdingRepository.supersededStatementIds(
+    tenantId,
+    statements.map((row) => row.id)
+  )
+}
+
+/**
  * One of the household's statements.
  * @param tenantId - The household.
  * @param statementId - The statement.
@@ -277,7 +296,12 @@ export async function deleteStatement(
     const current = await statementRepository.lockById(tenantId, statementId, tx)
     if (!current) throw notFoundError('financeStatement')
     await detachStatement(tx, current)
+    // Read before the delete: the cascade removes the snapshot with its statement.
+    const snapshot = await holdingRepository.findByStatement(tenantId, statementId, tx)
     await statementRepository.delete(tenantId, statementId, tx)
+    // Under the account lock taken above (setCurrent has no lock of its own): the next latest upload of the date takes over, and the date disappears when none is left.
+    if (snapshot?.isCurrent)
+      await holdingRepository.setCurrent(snapshot.accountId, snapshot.asOf, tx)
     await record(
       {
         action: 'finance.statement_deleted',

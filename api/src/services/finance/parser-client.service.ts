@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { getEnv } from '@/configs/env.config'
 import {
   FINANCE_STATEMENT_FORMATS,
+  HOLDING_ASSET_CLASSES,
   HOLDINGS_FORMATS,
   PARSER_DECISIVE_CODES,
   PARSER_REQUEST_TIMEOUT_MS,
@@ -54,10 +55,11 @@ const transactionSchema = z.object({
 const summaryValueSchema = z.union([z.number().int(), z.string(), z.null()])
 
 /**
- * The parser's 200 answer, checked before anything is stored.
+ * The statement formats a PDF parse answers with: every format but the holdings exports.
  */
-const parseResultSchema = z.object({
-  // A holdings export answers with a holdings result, which this client does not read yet.
+const statementResultSchema = z.object({
+  // Absent in a statement answer from before holdings existed.
+  kind: z.literal('statement').default('statement'),
   format: z.enum(FINANCE_STATEMENT_FORMATS).exclude(HOLDINGS_FORMATS),
   account_mask: z.string().max(32),
   period: z.object({ start: z.iso.date(), end: z.iso.date() }),
@@ -67,14 +69,85 @@ const parseResultSchema = z.object({
 })
 
 /**
- * A parsed statement, as the parser returns it.
+ * A quantity as the parser serialises it: a non-negative decimal string.
  */
-export type ParseResult = z.infer<typeof parseResultSchema>
+const quantitySchema = z.string().regex(/^\d+(\.\d+)?$/)
 
 /**
- * One parsed statement line.
+ * One asset class's totals, in paise.
  */
-export type ParsedTransaction = ParseResult['transactions'][number]
+const holdingsTotalsSchema = z.object({
+  invested_minor: z.number().int(),
+  present_minor: z.number().int(),
+  pnl_minor: z.number().int(),
+})
+
+/**
+ * One row of a holdings export.
+ */
+const holdingSchema = z.object({
+  asset_class: z.enum(HOLDING_ASSET_CLASSES),
+  symbol: z.string().min(1),
+  isin: z.string().min(1).max(12),
+  sector: z.string().nullable(),
+  instrument_type: z.string().nullable(),
+  quantity: quantitySchema,
+  quantity_available: quantitySchema,
+  quantity_long_term: quantitySchema.nullable(),
+  quantity_pledged_margin: quantitySchema,
+  quantity_pledged_loan: quantitySchema,
+  quantity_discrepant: quantitySchema,
+  average_price_minor: z.number().int(),
+  last_price_minor: z.number().int(),
+  invested_minor: z.number().int(),
+  present_minor: z.number().int(),
+  pnl_minor: z.number().int(),
+  line_no: z.number().int(),
+})
+
+/**
+ * The parser's answer to a holdings export.
+ */
+const holdingsResultSchema = z.object({
+  kind: z.literal('holdings'),
+  format: z.enum(HOLDINGS_FORMATS),
+  account_ref: z.string().min(1).max(64),
+  as_of: z.iso.date(),
+  summary: z.object({
+    equity: holdingsTotalsSchema,
+    mutual_funds: holdingsTotalsSchema,
+    total: holdingsTotalsSchema,
+  }),
+  holdings: z.array(holdingSchema),
+  reconciliation: z.object({
+    ok: z.boolean(),
+    checks: z.array(checkSchema),
+    quantity_basis: z.enum(['held', 'available']),
+  }),
+})
+
+/**
+ * The parser's 200 answer, checked before anything is stored.
+ */
+const parseResultSchema = z.discriminatedUnion('kind', [
+  statementResultSchema,
+  holdingsResultSchema,
+])
+
+/**
+ * A parsed holdings export, as the parser returns it.
+ */
+export type HoldingsResult = z.infer<typeof holdingsResultSchema>
+
+/**
+ * A parsed statement, as the parser returns it.
+ */
+export type ParseResult = z.infer<typeof statementResultSchema>
+
+/**
+ * What the parser answers with: a statement or a holdings export.
+ */
+type ParserAnswer = z.infer<typeof parseResultSchema>
 
 /**
  * One reconciliation check as the parser reports it.
@@ -109,7 +182,7 @@ export interface ParseRequest {
  *   which a retry can fix.
  */
 export type ParseOutcome =
-  | { kind: 'parsed'; result: ParseResult }
+  | { kind: 'parsed'; result: ParserAnswer }
   | { kind: 'rejected'; code: ParserDecisiveCode | 'invalid'; status: number }
   | { kind: 'unavailable'; reason: string }
 

@@ -174,6 +174,7 @@ describe('statement-import.worker', () => {
     vi.spyOn(parserClient, 'parseStatement').mockResolvedValue({
       kind: 'parsed',
       result: {
+        kind: 'statement',
         format: 'hdfc_savings',
         account_mask: '1234',
         period: { start: '2026-01-01', end: '2026-01-31' },

@@ -136,6 +136,52 @@ export class FinanceHoldingRepository {
   }
 
   /**
+   * The snapshot a statement produced, if it stored one.
+   * @param tenantId - The household.
+   * @param statementId - The statement.
+   * @param executor - Where to run the query.
+   * @returns The snapshot's account, date and current flag, or undefined.
+   */
+  async findByStatement(
+    tenantId: string,
+    statementId: string,
+    executor: DbExecutor = db
+  ): Promise<Pick<FinanceHoldingSnapshot, 'accountId' | 'asOf' | 'isCurrent'> | undefined> {
+    const [row] = await executor
+      .select({ accountId: snapshot.accountId, asOf: snapshot.asOf, isCurrent: snapshot.isCurrent })
+      .from(snapshot)
+      .where(and(eq(snapshot.tenantId, tenantId), eq(snapshot.statementId, statementId)))
+    return row
+  }
+
+  /**
+   * Which of these statements stored a snapshot that a later upload for the
+   * same account and date replaced.
+   * @param tenantId - The household.
+   * @param statementIds - The statements to check.
+   * @param executor - Where to run the query.
+   * @returns The ids whose snapshot is not current.
+   */
+  async supersededStatementIds(
+    tenantId: string,
+    statementIds: string[],
+    executor: DbExecutor = db
+  ): Promise<Set<string>> {
+    if (statementIds.length === 0) return new Set()
+    const rows = await executor
+      .select({ statementId: snapshot.statementId })
+      .from(snapshot)
+      .where(
+        and(
+          eq(snapshot.tenantId, tenantId),
+          eq(snapshot.isCurrent, false),
+          inArray(snapshot.statementId, statementIds)
+        )
+      )
+    return new Set(rows.map((row) => row.statementId))
+  }
+
+  /**
    * The latest current snapshot of every live broker account, on or before
    * `asOf` when given, with its holdings.
    * @param tenantId - The household.

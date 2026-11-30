@@ -211,6 +211,7 @@ function savingsResult(
   })
   const debitCount = lines.filter((line) => line[3] === 'debit').length
   return {
+    kind: 'statement',
     format: 'hdfc_savings',
     account_mask: '1234',
     period,
@@ -285,6 +286,7 @@ function cardResult(
   })
   const totalDue = previousDuesMinor - credits + debits
   return {
+    kind: 'statement',
     format: 'hdfc_credit_card',
     account_mask: '8406',
     period,

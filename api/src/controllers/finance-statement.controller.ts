@@ -22,6 +22,7 @@ import {
   getStatement,
   listStatements,
   retryStatement,
+  supersededStatementIds,
   uploadStatement,
 } from '@/services/finance/statement.service'
 import { messageResponse, successResponse } from '@/utilities/response.utilities'
@@ -81,9 +82,10 @@ class FinanceStatementController extends BaseController {
     const { tenantId } = tenantPrincipal(request)
     const query = parseBody(statementListSchema, request.query)
     const page = await listStatements(tenantId, query)
+    const superseded = await supersededStatementIds(tenantId, page.items)
     successResponse(response, {
       ...page,
-      items: page.items.map((row) => presentFinanceStatement(row)),
+      items: page.items.map((row) => presentFinanceStatement(row, superseded.has(row.id))),
     })
   })
 
@@ -93,7 +95,9 @@ class FinanceStatementController extends BaseController {
   get = this.handle(async (request, response) => {
     const { tenantId } = tenantPrincipal(request)
     const statementId = parseIdParameter(request.params.id, 'financeStatement')
-    successResponse(response, presentFinanceStatement(await getStatement(tenantId, statementId)))
+    const statement = await getStatement(tenantId, statementId)
+    const superseded = await supersededStatementIds(tenantId, [statement])
+    successResponse(response, presentFinanceStatement(statement, superseded.has(statement.id)))
   })
 
   /**

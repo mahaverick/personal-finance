@@ -50,6 +50,7 @@ import {
 } from '@/services/finance/account.service'
 import { alertCardInterestQuietly } from '@/services/finance/card-alert.service'
 import { reconcileQuietly } from '@/services/finance/finance-reconcile.service'
+import { storeHoldingsImport } from '@/services/finance/holdings-import.service'
 import {
   parseStatement,
   type ParsedCheck,
@@ -295,6 +296,15 @@ export async function importStatement(
     return
   }
   const result = outcome.result
+  if (result.kind === 'holdings') {
+    // No lines, chain or card alert: the snapshot is the whole import.
+    const stored = await withTransaction((tx) =>
+      storeHoldingsImport(tx, tenantId, statementId, result)
+    )
+    // An imported export needs no notice (the uploader sees its snapshot); the rest say what is wrong.
+    if (stored && stored.status !== 'imported') await notifyUploader(stored, runId)
+    return
+  }
   if (lastFour(result.account_mask) !== account.numberMask) {
     await finishWithoutRows(
       claimed,

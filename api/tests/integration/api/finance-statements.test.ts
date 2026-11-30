@@ -23,6 +23,8 @@ import type { FinanceStatementView } from '@/presenters/finance.presenter'
 import { TenantRepository } from '@/repositories/tenant.repository'
 import { UserMembershipRepository } from '@/repositories/user-membership.repository'
 import { sql } from '@/services/database.service'
+import * as parserClient from '@/services/finance/parser-client.service'
+import { importStatement } from '@/services/finance/statement-import.service'
 import * as objectStorage from '@/services/object-storage.service'
 import { deleteObject, getObject } from '@/services/object-storage.service'
 import { closeQueue, getStatementImportQueue } from '@/services/queue.service'
@@ -568,6 +570,74 @@ describe('statement retry and delete', () => {
       .send()
 
     expect([read.status, remove.status]).toEqual([404, 404])
+  })
+})
+
+/**
+ * A holdings answer with no rows, dated one day.
+ * @returns The parser's result.
+ */
+function emptyHoldings(): parserClient.HoldingsResult {
+  const zero = { invested_minor: 0, present_minor: 0, pnl_minor: 0 }
+  return {
+    kind: 'holdings',
+    format: 'zerodha_holdings',
+    account_ref: 'AB1234',
+    as_of: '2026-11-20',
+    summary: { equity: zero, mutual_funds: zero, total: zero },
+    holdings: [],
+    reconciliation: { ok: true, checks: [], quantity_basis: 'held' },
+  }
+}
+
+describe('holdings uploads: superseded and delete', () => {
+  const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+  it('lists the replaced upload as superseded, and deleting the current one restores it', async () => {
+    const { token, tenant } = await household()
+    const brokerId = await brokerAccount(tenant, token)
+    vi.spyOn(parserClient, 'parseStatement').mockResolvedValue({
+      kind: 'parsed',
+      result: emptyHoldings(),
+    })
+    const older = statementOf(await upload(tenant, token, brokerId, fakeXlsx(), XLSX_TYPE))
+    const newer = statementOf(await upload(tenant, token, brokerId, fakeXlsx(), XLSX_TYPE))
+    storedKeys.push(await fileKeyOf(older.id), await fileKeyOf(newer.id))
+    await importStatement(tenant.id, older.id)
+    await importStatement(tenant.id, newer.id)
+    /**
+     * The household's statements, newest first, as `[id, superseded]`.
+     * @returns The pairs.
+     */
+    const listed = async () => {
+      const response = await request(app)
+        .get(financePath(tenant, `/statements?accountId=${brokerId}`))
+        .set('Authorization', `Bearer ${token}`)
+      return (response.body as Envelope<{ items: FinanceStatementView[] }>).data.items.map(
+        (item) => [item.id, item.superseded]
+      )
+    }
+
+    expect(await listed()).toEqual([
+      [newer.id, false],
+      [older.id, true],
+    ])
+    const removed = await request(app)
+      .delete(financePath(tenant, `/statements/${newer.id}`))
+      .set('Authorization', `Bearer ${token}`)
+
+    expect(removed.status).toBe(200)
+    expect(await listed()).toEqual([[older.id, false]])
+    const dates = await sql`
+      select 1 from finance_holding_snapshots where account_id = ${brokerId} and is_current`
+    expect(dates).toHaveLength(1)
+  })
+
+  it('a PDF statement is never superseded', async () => {
+    const { token, tenant, accountId } = await household()
+    const created = statementOf(await upload(tenant, token, accountId, fakePdf()))
+
+    expect(created.superseded).toBe(false)
   })
 })
 
