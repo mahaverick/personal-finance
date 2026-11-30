@@ -217,6 +217,17 @@ describe('GET /finance/holdings', () => {
     expect(byName).toEqual({ 'Zerodha 1111': true, 'Zerodha 2222': false })
   })
 
+  it('a historical asOf is never stale; the latest view still is', async () => {
+    const fixture = await household()
+    await snapshot(fixture.tenant.id, fixture.accountA, dayFromToday(-100), 1)
+
+    const historical = await read(fixture, `?asOf=${dayFromToday(-90)}`)
+    expect(historical.data.accounts.map((account) => account.stale)).toEqual([false])
+
+    const latest = await read(fixture)
+    expect(latest.data.accounts.map((account) => account.stale)).toEqual([true])
+  })
+
   it('as_of_picks_latest_on_or_before', async () => {
     const fixture = await household()
     await snapshot(fixture.tenant.id, fixture.accountA, dayFromToday(-10), 4)

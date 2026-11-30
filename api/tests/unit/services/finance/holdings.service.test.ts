@@ -180,6 +180,16 @@ describe('mergeHoldings', () => {
     expect(totals.total.presentMinor).toBe(360_000)
   })
 
+  it('long_term_is_null_when_any_part_is_unknown', () => {
+    const { rows } = mergeHoldings([
+      snapshotOf('a1', 'm1', '2026-11-01', [holding({ quantityLongTerm: '4' })]),
+      snapshotOf('a2', 'm2', '2026-11-01', [holding({ quantityLongTerm: null })]),
+    ])
+
+    // A partial sum would understate the long-term units, so the merge does not guess.
+    expect(rows[0]!.quantityLongTerm).toBeNull()
+  })
+
   it('answers_empty_totals_for_no_snapshots', () => {
     const { rows, totals } = mergeHoldings([])
 

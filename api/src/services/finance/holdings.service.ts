@@ -85,6 +85,7 @@ interface HoldingsAccount {
   ownerMemberId: string | null
   ownerName: string | null
   asOf: string
+  /** Over `HOLDINGS_STALE_DAYS` old while viewing the latest; never for a picked `asOf`. */
   stale: boolean
   needsReview: boolean
   mismatchMinor: number
@@ -259,9 +260,8 @@ export function mergeHoldings(snapshots: SnapshotWithHoldings[]): {
     const quantity = sumDecimals(located.map((part) => part.holding.quantity))
     const investedMinor = located.reduce((total, part) => total + part.holding.investedMinor, 0)
     const pnlMinor = located.reduce((total, part) => total + part.holding.pnlMinor, 0)
-    const longTerm = located.flatMap((part) =>
-      part.holding.quantityLongTerm === null ? [] : [part.holding.quantityLongTerm]
-    )
+    // Unknown in any part (an MF row has no long-term column) makes the merged figure unknown, not a partial sum.
+    const longTerm = located.map((part) => part.holding.quantityLongTerm)
     return {
       isin: latest.holding.isin,
       symbol: latest.holding.symbol,
@@ -269,7 +269,9 @@ export function mergeHoldings(snapshots: SnapshotWithHoldings[]): {
       sector: latest.holding.sector,
       instrumentType: latest.holding.instrumentType,
       quantity,
-      quantityLongTerm: longTerm.length === 0 ? null : sumDecimals(longTerm),
+      quantityLongTerm: longTerm.every((each): each is string => each !== null)
+        ? sumDecimals(longTerm)
+        : null,
       quantityPledged: sumDecimals(
         located.flatMap((part) => [
           part.holding.quantityPledgedMargin,
@@ -366,7 +368,9 @@ export async function getHoldings(
       ownerMemberId: entry.ownerMemberId,
       ownerName: members.find((member) => member.id === entry.ownerMemberId)?.displayName ?? null,
       asOf: entry.snapshot.asOf,
-      stale: daysBetween(entry.snapshot.asOf, today) > HOLDINGS_STALE_DAYS,
+      // Staleness is about the latest view: a date the user picked is old on purpose.
+      stale:
+        query.asOf === undefined && daysBetween(entry.snapshot.asOf, today) > HOLDINGS_STALE_DAYS,
       needsReview: isReview,
       mismatchMinor: isReview ? largestDifference(entry.reconciliation) : 0,
     }
