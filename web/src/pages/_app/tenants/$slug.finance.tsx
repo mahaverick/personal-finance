@@ -21,6 +21,7 @@ interface FinanceTab {
   to:
     | '/tenants/$slug/finance'
     | '/tenants/$slug/finance/transactions'
+    | '/tenants/$slug/finance/budgets'
     | '/tenants/$slug/finance/holdings'
     | '/tenants/$slug/finance/statements'
     | '/tenants/$slug/finance/accounts'
@@ -32,6 +33,7 @@ interface FinanceTab {
 const TABS: readonly FinanceTab[] = [
   { to: '/tenants/$slug/finance', label: 'Overview', exact: true },
   { to: '/tenants/$slug/finance/transactions', label: 'Transactions' },
+  { to: '/tenants/$slug/finance/budgets', label: 'Budgets' },
   { to: '/tenants/$slug/finance/holdings', label: 'Holdings' },
   { to: '/tenants/$slug/finance/statements', label: 'Statements' },
   { to: '/tenants/$slug/finance/accounts', label: 'Accounts' },

@@ -151,3 +151,12 @@ export const holdingsSearchSchema = z.object({
   // The API takes only a uuid; anything else would make the page an error, so it means everyone.
   memberId: z.uuid().optional().catch(undefined),
 })
+
+/** The route search of the Budgets page: a month, `YYYY-MM` (the current month when absent). */
+export const budgetsSearchSchema = z.object({
+  month: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+    .optional()
+    .catch(undefined),
+})

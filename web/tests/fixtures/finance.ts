@@ -3,6 +3,7 @@
  * `presentFinanceAccount` and `presentFinanceStatement` in express.
  */
 import type {
+  BudgetsOverview,
   FinanceAccount,
   FinanceCategory,
   FinanceMember,
@@ -10,6 +11,7 @@ import type {
   FinanceSummary,
   FinanceTransaction,
   HoldingsView,
+  SpendTargetsView,
 } from '@/types/finance.types'
 
 /** Ada, who owns the savings account. */
@@ -254,4 +256,70 @@ export const FINANCE_HOLDINGS_EMPTY: HoldingsView = {
     total: { investedMinor: 0, presentMinor: 0, pnlMinor: 0, pnlPct: 0 },
   },
   rows: [],
+}
+
+/** A month of budgets: one on pace, one over, one for a person, and a card with no statement yet. */
+export const FINANCE_BUDGETS: BudgetsOverview = {
+  month: '2026-11',
+  dataThrough: [
+    { accountId: ACCOUNT_SAVINGS_ID, name: 'Salary account', periodEnd: '2026-11-20' },
+    { accountId: ACCOUNT_CARD_ID, name: 'Shopping card', periodEnd: null },
+  ],
+  uncoveredAccountIds: [ACCOUNT_CARD_ID],
+  budgets: [
+    {
+      id: '84000000-0000-4000-8000-000000000001',
+      categoryId: CATEGORY_IDS.groceries,
+      categoryName: 'Groceries',
+      memberId: null,
+      memberName: null,
+      amountMinor: 800000,
+      warnPct: 80,
+      spentMinor: 410000,
+      remainingMinor: 390000,
+      pct: 51.3,
+      expectedByTodayMinor: 450000,
+      threeMonthAverageMinor: 725000,
+    },
+    {
+      id: '84000000-0000-4000-8000-000000000002',
+      categoryId: CATEGORY_IDS.dining,
+      categoryName: 'Dining',
+      memberId: MEMBER_ADA_ID,
+      memberName: 'Ada Lovelace',
+      amountMinor: 600000,
+      warnPct: 80,
+      spentMinor: 740000,
+      remainingMinor: -140000,
+      pct: 123.3,
+      expectedByTodayMinor: 400000,
+      threeMonthAverageMinor: 550000,
+    },
+  ],
+}
+
+/** One spend target that is behind, with interest charged. */
+export const FINANCE_SPEND_TARGETS: SpendTargetsView = {
+  targets: [
+    {
+      id: '85000000-0000-4000-8000-000000000001',
+      name: 'Card retention',
+      accountId: ACCOUNT_CARD_ID,
+      accountName: 'Shopping card',
+      amountMinor: 100000000,
+      startsOn: '2026-06-01',
+      endsOn: '2027-05-31',
+      excludedCategoryIds: [],
+      spentMinor: 40000000,
+      interestMinor: 125000,
+      dataThrough: '2026-11-20',
+      remainingMinor: 60000000,
+      pct: 40,
+      monthsLeft: 6,
+      requiredMonthlyMinor: 10000000,
+      recentMonthlyMinor: 7500000,
+      projectedMinor: 85000000,
+      status: 'behind',
+    },
+  ],
 }

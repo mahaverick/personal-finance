@@ -333,6 +333,27 @@ export const CAPTURES: Record<keyof FileRoutesByFullPath, RouteCapture> = {
     },
     note: 'Finance routes need a passkey session; without one the API answers 403 PASSKEY_SIGN_IN_REQUIRED and the page redirects to /passkey-sign-in.',
   },
+  '/tenants/$slug/finance/budgets': {
+    kind: 'page',
+    area: 'tenants',
+    shot: 'finance-budgets',
+    url: '/tenants/{slug}/finance/budgets',
+    as: 'owner',
+    sections: [
+      TENANT,
+      { name: 'Budgets', endpoints: ['GET /tenants/:slug/finance/budgets'] },
+      { name: 'Spend targets', endpoints: ['GET /tenants/:slug/finance/spend-targets'] },
+      {
+        name: 'Forms',
+        endpoints: [
+          'GET /tenants/:slug/finance/categories',
+          'GET /tenants/:slug/finance/accounts',
+          'GET /tenants/:slug/finance/members',
+        ],
+      },
+    ],
+    note: 'Finance routes need a passkey session; without one the API answers 403 PASSKEY_SIGN_IN_REQUIRED and the page redirects to /passkey-sign-in.',
+  },
   '/tenants/$slug/finance/holdings': {
     kind: 'page',
     area: 'tenants',
