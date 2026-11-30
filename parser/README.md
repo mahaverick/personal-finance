@@ -1,10 +1,13 @@
 # parser
 
-Internal statement-PDF parser (FastAPI). Never published on a host port; the
+Internal statement and holdings parser (FastAPI). Never published on a host port; the
 API reaches it at `PARSER_URL` (default `http://parser:8000`) on the compose
-network. Format modules (`app/formats/`) export `detect(text) -> bool` and
-`parse(pdf) -> ParseResult` and are added to `REGISTRY`. The formats are
-`hdfc_savings`, `hdfc_credit_card`, `idfc_savings` and `axis_savings`.
+network. PDF format modules (`app/formats/`) export `detect(text) -> bool` and
+`parse(pdf) -> ParseResult` and are added to `REGISTRY`. The PDF formats are
+`hdfc_savings`, `hdfc_credit_card`, `icici_credit_card`, `idfc_savings` and `axis_savings`.
+The one spreadsheet format, `zerodha_holdings` (a Zerodha Console holdings export, `.xlsx`),
+exports `detect(workbook)` and `parse(workbook) -> HoldingsResult` and is called for every
+`.xlsx` upload.
 
 Run tests: `uv run pytest -q`. Money is integer paise (`*_minor`) everywhere.
 Logs carry event names and error codes only.
@@ -32,6 +35,10 @@ Logs carry event names and error codes only.
 - Every savings format (`hdfc_savings`, `idfc_savings`, `axis_savings`) returns
   `summary.opening_minor`, `debit_total_minor`, `credit_total_minor` and
   `closing_minor`; the balance chain and shortfall alerts rely on them.
+- `icici_credit_card` puts only the `Interest Charges` lines in `summary.finance_charges_minor`;
+  the GST charged on them is a separate line flagged as a fee, so the interest alert states the
+  interest alone. The interest and GST lines sit under their own block number on the statement;
+  they belong to the statement's card, and `account_mask` is always the real card's.
 - For `hdfc_credit_card`, `summary.due_date`, `minimum_due_minor`,
   `credit_limit_minor` and `available_limit_minor` are `null` when the layout
   does not yield them (the statement still parses). Consumers needing a due
@@ -61,6 +68,6 @@ Limits are env-configurable: `PARSER_MAX_FILE_BYTES`, `PARSER_MAX_PAGES`,
 
 `tests/golden/` checks each format against real statements. Neither the PDFs nor the figures
 they hold are committed. Both are read from `FINANCE_SAMPLES_DIR` (default `~/Personal/Finance`):
-the PDFs, and a `golden-expected.json` that names each format's files and the totals they must
+the PDFs and the holdings `.xlsx`, and a `golden-expected.json` that names each format's files and the totals they must
 reconcile to (see `tests/golden/golden_expected.py` and the keys each golden test reads). Without
 them the golden tests skip.
