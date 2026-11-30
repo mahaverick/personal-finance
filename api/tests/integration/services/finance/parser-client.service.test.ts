@@ -54,6 +54,7 @@ function answerWith(status: number, body: unknown): void {
  * A minimal synthetic savings result.
  */
 const RESULT: ParseResult = {
+  kind: 'statement',
   format: 'hdfc_savings',
   account_mask: '1234',
   period: { start: '2026-01-01', end: '2026-01-31' },
@@ -103,6 +104,58 @@ describe('parseStatement', () => {
     expect(outcome.kind).toBe('parsed')
   })
 
+  it('reads an answer without kind as a statement', async () => {
+    const { kind: _kind, ...withoutKind } = RESULT
+    answerWith(200, withoutKind)
+
+    const outcome = await parseStatement(REQUEST, { baseUrl })
+
+    expect(outcome.kind === 'parsed' && outcome.result.kind).toBe('statement')
+  })
+
+  it('reads a holdings answer, and refuses one with a bad quantity', async () => {
+    const totals = { invested_minor: 1, present_minor: 2, pnl_minor: 1 }
+    const holdings = {
+      kind: 'holdings',
+      format: 'zerodha_holdings',
+      account_ref: 'AB1234',
+      as_of: '2026-11-20',
+      summary: { equity: totals, mutual_funds: totals, total: totals },
+      holdings: [
+        {
+          asset_class: 'equity',
+          symbol: 'TESTCO',
+          isin: 'INE000000001',
+          sector: null,
+          instrument_type: null,
+          quantity: '10.5',
+          quantity_available: '10',
+          quantity_long_term: null,
+          quantity_pledged_margin: '0',
+          quantity_pledged_loan: '0',
+          quantity_discrepant: '0',
+          average_price_minor: 1,
+          last_price_minor: 2,
+          invested_minor: 1,
+          present_minor: 2,
+          pnl_minor: 1,
+          line_no: 1,
+        },
+      ],
+      reconciliation: { ok: true, checks: [], quantity_basis: 'held' },
+    }
+    answerWith(200, holdings)
+    const good = await parseStatement(REQUEST, { baseUrl })
+    answerWith(200, {
+      ...holdings,
+      holdings: [{ ...holdings.holdings[0], quantity: '1e3' }],
+    })
+    const bad = await parseStatement(REQUEST, { baseUrl })
+
+    expect(good.kind === 'parsed' && good.result.kind).toBe('holdings')
+    expect(bad).toEqual({ kind: 'rejected', code: 'invalid', status: 200 })
+  })
+
   it('fills the optional line fields the parser may leave out', async () => {
     const [line] = RESULT.transactions
     answerWith(200, {
@@ -114,7 +167,11 @@ describe('parseStatement', () => {
 
     const outcome = await parseStatement(REQUEST, { baseUrl })
 
-    expect(outcome.kind === 'parsed' && outcome.result.transactions[0]).toEqual({
+    expect(
+      outcome.kind === 'parsed' &&
+        'transactions' in outcome.result &&
+        outcome.result.transactions[0]
+    ).toEqual({
       date: line?.date,
       time: null,
       description: 'X',

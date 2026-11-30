@@ -36,6 +36,9 @@ FIRST_PAGES = {
     "hdfc_credit_card": "TEST Credit Card Statement\n"
                         "TEST CARDHOLDER Credit Card No. 123456XXXXXX9876\n"
                         "Billing Period 21 Dec, 2025 - 20 Jan, 2026",
+    "icici_credit_card": "TEST HOLDER\nCREDIT CARD STATEMENT\n"
+                         "Statement period : September 29, 2026 to October 28, 2026\n"
+                         "write to help@icicibank.com",
     "idfc_savings": "STATEMENT OF ACCOUNT\nIDFC FIRST BANK\nACCOUNT NO : 00000001234\n"
                     "STATEMENT PERIOD : 2026-04-01 TO 2026-04-30",
     "axis_savings": "TEST HOLDER\nStatement of Axis Account No: 00000001234 for the period "

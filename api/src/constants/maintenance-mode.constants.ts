@@ -314,6 +314,7 @@ export const MAINTENANCE_ROUTE_RULES: readonly MaintenanceRouteRule[] = [
   read('/api/v1/tenants/:slug/finance/statements/:id'),
   write('POST', '/api/v1/tenants/:slug/finance/statements/:id/retry'),
   write('DELETE', '/api/v1/tenants/:slug/finance/statements/:id'),
+  read('/api/v1/tenants/:slug/finance/holdings'),
   read('/api/v1/tenants/:slug/finance/summary'),
   read('/api/v1/tenants/:slug/finance/settings'),
   read('/api/v1/tenants/:slug/finance/transactions'),

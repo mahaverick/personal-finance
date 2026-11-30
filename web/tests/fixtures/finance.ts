@@ -9,6 +9,7 @@ import type {
   FinanceStatement,
   FinanceSummary,
   FinanceTransaction,
+  HoldingsView,
 } from '@/types/finance.types'
 
 /** Ada, who owns the savings account. */
@@ -91,6 +92,7 @@ export function testStatement(
     periodStart: '2026-10-01',
     periodEnd: '2026-10-31',
     importedCount: 12,
+    superseded: false,
     createdAt: '2026-11-02T10:00:00.000Z',
     updatedAt: '2026-11-02T10:05:00.000Z',
     ...overrides,
@@ -239,4 +241,17 @@ export const FINANCE_SUMMARY: FinanceSummary = {
     { merchant: 'BIGBASKET', amountMinor: 1800000, count: 6 },
     { merchant: 'SWIGGY', amountMinor: 900000, count: 14 },
   ],
+}
+
+/** A household with no broker account: what the Holdings page reads before any export. */
+export const FINANCE_HOLDINGS_EMPTY: HoldingsView = {
+  asOf: null,
+  dates: [],
+  accounts: [],
+  totals: {
+    equity: { investedMinor: 0, presentMinor: 0, pnlMinor: 0, pnlPct: 0 },
+    mutual_funds: { investedMinor: 0, presentMinor: 0, pnlMinor: 0, pnlPct: 0 },
+    total: { investedMinor: 0, presentMinor: 0, pnlMinor: 0, pnlPct: 0 },
+  },
+  rows: [],
 }

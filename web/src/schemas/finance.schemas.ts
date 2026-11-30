@@ -140,3 +140,14 @@ export const financePeriodSearchSchema = z.object({
     .optional()
     .catch(undefined),
 })
+
+/** The route search of the Holdings page: a snapshot day and a person, each optional (the newest, everyone). */
+export const holdingsSearchSchema = z.object({
+  asOf: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .catch(undefined),
+  // The API takes only a uuid; anything else would make the page an error, so it means everyone.
+  memberId: z.uuid().optional().catch(undefined),
+})

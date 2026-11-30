@@ -10,6 +10,11 @@ import type { Response } from 'supertest'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createApp } from '@/app'
 import { getEnv } from '@/configs/env.config'
+import {
+  HOLDINGS_ACCOUNT_TAKES_XLSX_MESSAGE,
+  STATEMENT_ACCOUNT_TAKES_PDF_MESSAGE,
+  STATEMENT_FILE_TYPE_MISMATCH_CODE,
+} from '@/constants/finance.constants'
 import type { Tenant } from '@/database/models/tenant.model'
 import type { User } from '@/database/models/user.model'
 import { HttpError } from '@/errors/http-error'
@@ -22,6 +27,8 @@ import type { FinanceStatementView } from '@/presenters/finance.presenter'
 import { TenantRepository } from '@/repositories/tenant.repository'
 import { UserMembershipRepository } from '@/repositories/user-membership.repository'
 import { sql } from '@/services/database.service'
+import * as parserClient from '@/services/finance/parser-client.service'
+import { importStatement } from '@/services/finance/statement-import.service'
 import * as objectStorage from '@/services/object-storage.service'
 import { deleteObject, getObject } from '@/services/object-storage.service'
 import { closeQueue, getStatementImportQueue } from '@/services/queue.service'
@@ -200,6 +207,47 @@ async function fileKeyOf(id: string): Promise<string> {
   return row!.file_key
 }
 
+/**
+ * Synthetic xlsx bytes: the zip magic and a marker, never a real export.
+ * @param marker - Text that makes the bytes unique.
+ * @returns The bytes.
+ */
+function fakeXlsx(marker = randomUUID()): Buffer {
+  return Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from(marker)])
+}
+
+/**
+ * Add a Zerodha broker account to a household.
+ * @param tenant - The household.
+ * @param token - The owner's token.
+ * @returns The account id.
+ */
+async function brokerAccount(tenant: Tenant, token: string): Promise<string> {
+  const created = await request(app)
+    .post(financePath(tenant, '/accounts'))
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      institution: 'zerodha',
+      kind: 'broker',
+      statementFormat: 'zerodha_holdings',
+      name: 'Zerodha',
+      numberMask: '1234',
+    })
+  expect(created.status).toBe(201)
+  return (created.body as Envelope<{ id: string }>).data.id
+}
+
+/**
+ * How many statements a household holds.
+ * @param tenantId - The household.
+ * @returns The count.
+ */
+async function statementCount(tenantId: string): Promise<number> {
+  const [row] = await sql<{ count: number }[]>`
+    select count(*)::int as count from finance_statements where tenant_id = ${tenantId}`
+  return row!.count
+}
+
 describe('statement upload', () => {
   it('upload stores encrypted object and queues a job', async () => {
     const { token, tenant, accountId } = await household()
@@ -262,6 +310,77 @@ describe('statement upload', () => {
     const [count] = await sql<{ count: number }[]>`
       select count(*)::int as count from finance_statements where tenant_id = ${tenant.id}`
     expect(count!.count).toBe(0)
+  })
+
+  describe('holdings exports', () => {
+    const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+    it('an xlsx to a broker account is stored as .xlsx and queued', async () => {
+      const { token, tenant } = await household()
+      const brokerId = await brokerAccount(tenant, token)
+      const bytes = fakeXlsx()
+
+      const response = await upload(tenant, token, brokerId, bytes, XLSX_TYPE)
+
+      expect(response.status).toBe(201)
+      const statement = statementOf(response)
+      const key = await fileKeyOf(statement.id)
+      storedKeys.push(key)
+      expect(key).toBe(`tenants/${tenant.id}/statements/${statement.id}.xlsx`)
+      const stored = await getObject(key)
+      expect(stored.equals(bytes)).toBe(true)
+      const jobs = await queuedJobs<StatementImportJobData>(getStatementImportQueue())
+      expect(jobs.map((job) => job.id)).toEqual([statement.id])
+    })
+
+    it('an xlsx to a savings account is a 400 file-type mismatch and stores nothing', async () => {
+      const { token, tenant, accountId } = await household()
+
+      const response = await upload(tenant, token, accountId, fakeXlsx(), XLSX_TYPE)
+
+      expect(response.status).toBe(400)
+      expect(response.body).toMatchObject({
+        code: STATEMENT_FILE_TYPE_MISMATCH_CODE,
+        message: STATEMENT_ACCOUNT_TAKES_PDF_MESSAGE,
+      })
+      expect(await statementCount(tenant.id)).toBe(0)
+      expect(await keysUnder(tenant.id)).toEqual([])
+      expect(await queuedJobs(getStatementImportQueue())).toHaveLength(0)
+    })
+
+    it('a PDF to a broker account is a 400 file-type mismatch and stores nothing', async () => {
+      const { token, tenant } = await household()
+      const brokerId = await brokerAccount(tenant, token)
+
+      const response = await upload(tenant, token, brokerId, fakePdf())
+
+      expect(response.status).toBe(400)
+      expect(response.body).toMatchObject({
+        code: STATEMENT_FILE_TYPE_MISMATCH_CODE,
+        message: HOLDINGS_ACCOUNT_TAKES_XLSX_MESSAGE,
+      })
+      expect(await statementCount(tenant.id)).toBe(0)
+      expect(await keysUnder(tenant.id)).toEqual([])
+    })
+
+    it('PK bytes sent as text/plain are 415', async () => {
+      const { token, tenant } = await household()
+      const brokerId = await brokerAccount(tenant, token)
+
+      const response = await upload(tenant, token, brokerId, fakeXlsx(), 'text/plain')
+
+      expect(response.status).toBe(415)
+    })
+
+    it('a body that is neither a PDF nor a zip is 400 NOT_A_PDF', async () => {
+      const { token, tenant } = await household()
+      const brokerId = await brokerAccount(tenant, token)
+
+      const response = await upload(tenant, token, brokerId, Buffer.from('nope'), XLSX_TYPE)
+
+      expect(response.status).toBe(400)
+      expect((response.body as Envelope<unknown>).code).toBe('NOT_A_PDF')
+    })
   })
 
   it('multipart or JSON body is 415', async () => {
@@ -461,6 +580,74 @@ describe('statement retry and delete', () => {
       .send()
 
     expect([read.status, remove.status]).toEqual([404, 404])
+  })
+})
+
+/**
+ * A holdings answer with no rows, dated one day.
+ * @returns The parser's result.
+ */
+function emptyHoldings(): parserClient.HoldingsResult {
+  const zero = { invested_minor: 0, present_minor: 0, pnl_minor: 0 }
+  return {
+    kind: 'holdings',
+    format: 'zerodha_holdings',
+    account_ref: 'AB1234',
+    as_of: '2026-11-20',
+    summary: { equity: zero, mutual_funds: zero, total: zero },
+    holdings: [],
+    reconciliation: { ok: true, checks: [], quantity_basis: 'held' },
+  }
+}
+
+describe('holdings uploads: superseded and delete', () => {
+  const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+  it('lists the replaced upload as superseded, and deleting the current one restores it', async () => {
+    const { token, tenant } = await household()
+    const brokerId = await brokerAccount(tenant, token)
+    vi.spyOn(parserClient, 'parseStatement').mockResolvedValue({
+      kind: 'parsed',
+      result: emptyHoldings(),
+    })
+    const older = statementOf(await upload(tenant, token, brokerId, fakeXlsx(), XLSX_TYPE))
+    const newer = statementOf(await upload(tenant, token, brokerId, fakeXlsx(), XLSX_TYPE))
+    storedKeys.push(await fileKeyOf(older.id), await fileKeyOf(newer.id))
+    await importStatement(tenant.id, older.id)
+    await importStatement(tenant.id, newer.id)
+    /**
+     * The household's statements, newest first, as `[id, superseded]`.
+     * @returns The pairs.
+     */
+    const listed = async () => {
+      const response = await request(app)
+        .get(financePath(tenant, `/statements?accountId=${brokerId}`))
+        .set('Authorization', `Bearer ${token}`)
+      return (response.body as Envelope<{ items: FinanceStatementView[] }>).data.items.map(
+        (item) => [item.id, item.superseded]
+      )
+    }
+
+    expect(await listed()).toEqual([
+      [newer.id, false],
+      [older.id, true],
+    ])
+    const removed = await request(app)
+      .delete(financePath(tenant, `/statements/${newer.id}`))
+      .set('Authorization', `Bearer ${token}`)
+
+    expect(removed.status).toBe(200)
+    expect(await listed()).toEqual([[older.id, false]])
+    const dates = await sql`
+      select 1 from finance_holding_snapshots where account_id = ${brokerId} and is_current`
+    expect(dates).toHaveLength(1)
+  })
+
+  it('a PDF statement is never superseded', async () => {
+    const { token, tenant, accountId } = await household()
+    const created = statementOf(await upload(tenant, token, accountId, fakePdf()))
+
+    expect(created.superseded).toBe(false)
   })
 })
 

@@ -333,3 +333,17 @@ export const financeSummarySchema = z
  * The validated summary query.
  */
 export type FinanceSummaryQuery = z.infer<typeof financeSummarySchema>
+
+/**
+ * `GET /finance/holdings` query: `asOf` reads the latest snapshot on or before
+ * that day, `memberId` keeps only one person's accounts.
+ */
+export const holdingsQuerySchema = z.strictObject({
+  asOf: z.iso.date('asOf must be a date as YYYY-MM-DD.').optional(),
+  memberId: z.uuid('memberId must be a person ID.').optional(),
+})
+
+/**
+ * A parsed holdings query.
+ */
+export type HoldingsQuery = z.output<typeof holdingsQuerySchema>

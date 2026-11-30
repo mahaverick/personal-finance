@@ -5,12 +5,14 @@ on:
     paths:
       - 'parser/**'
       - 'scripts/**'
+      - 'api/tests/fixtures/zerodha-holdings-parser-result.json'
       - '.github/workflows/parser.yml'
   push:
     branches: [main]
     paths:
       - 'parser/**'
       - 'scripts/**'
+      - 'api/tests/fixtures/zerodha-holdings-parser-result.json'
       - '.github/workflows/parser.yml'
   workflow_dispatch:
 

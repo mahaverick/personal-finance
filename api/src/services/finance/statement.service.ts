@@ -8,11 +8,16 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import {
+  HOLDINGS_ACCOUNT_TAKES_XLSX_MESSAGE,
+  HOLDINGS_FORMATS,
+  STATEMENT_ACCOUNT_TAKES_PDF_MESSAGE,
+  STATEMENT_FILE_TYPE_MISMATCH_CODE,
   STATEMENT_NOT_RETRYABLE_CODE,
   STATEMENT_NOT_RETRYABLE_MESSAGE,
   STATEMENT_QUEUE_FAILED_DETAIL,
   STATEMENT_RETRYABLE_STATUSES,
   STATEMENT_STUCK_AFTER_MS,
+  type StatementFileType,
   type StatementRetryFromStatus,
 } from '@/constants/finance.constants'
 import type { FinanceStatement } from '@/database/models/finance-statement.model'
@@ -20,6 +25,7 @@ import { HttpError } from '@/errors/http-error'
 import { notFoundError } from '@/errors/not-found-errors'
 import { addStatementImportJob } from '@/jobs/statement-import.job'
 import { FinanceAccountRepository } from '@/repositories/finance-account.repository'
+import { FinanceHoldingRepository } from '@/repositories/finance-holding.repository'
 import { FinanceStatementRepository } from '@/repositories/finance-statement.repository'
 import { record } from '@/services/audit.service'
 import { withTransaction } from '@/services/database.service'
@@ -34,15 +40,17 @@ import type { StatementListQuery } from '@/validators/finance.validators'
 
 const accountRepository = new FinanceAccountRepository()
 const statementRepository = new FinanceStatementRepository()
+const holdingRepository = new FinanceHoldingRepository()
 
 /**
- * The object key of a statement's PDF.
+ * The object key of a statement's file.
  * @param tenantId - The household.
  * @param statementId - The statement.
+ * @param fileType - The file's kind, which is its extension.
  * @returns The key.
  */
-function objectKey(tenantId: string, statementId: string): string {
-  return `tenants/${tenantId}/statements/${statementId}.pdf`
+function objectKey(tenantId: string, statementId: string, fileType: StatementFileType): string {
+  return `tenants/${tenantId}/statements/${statementId}.${fileType}`
 }
 
 /**
@@ -66,21 +74,23 @@ async function enqueueImport(tenantId: string, statementId: string, jobId: strin
 }
 
 /**
- * Store an uploaded PDF and queue its import. The same bytes for the same
+ * Store an uploaded PDF or XLSX holdings export and queue its import. The same bytes for the same
  * account are never stored twice: the existing statement comes back with
  * `duplicate: true` and nothing is queued.
  * @param actor - The signed-in member.
  * @param tenantId - The household.
  * @param accountId - The account the statement belongs to.
- * @param bytes - The PDF, already checked for its `%PDF-` start.
+ * @param bytes - The file, already checked for its `%PDF-` or zip start.
+ * @param fileType - Which of the two it is.
  * @returns The statement, and whether it already existed.
- * @throws {HttpError} 404 when the actor is not a member or the household has no such live account; 403 below editor.
+ * @throws {HttpError} 404 when the actor is not a member or the household has no such live account; 403 below editor; 400 `STATEMENT_FILE_TYPE_MISMATCH` when an XLSX goes to an account that is not a holdings account, or a PDF to one that is.
  */
 export async function uploadStatement(
   actor: Actor,
   tenantId: string,
   accountId: string,
-  bytes: Buffer
+  bytes: Buffer,
+  fileType: StatementFileType
 ): Promise<{ statement: FinanceStatement; duplicate: boolean }> {
   const fileSha256 = createHash('sha256').update(bytes).digest('hex')
   let storedKey: string | undefined
@@ -91,10 +101,18 @@ export async function uploadStatement(
       // The account row lock serialises uploads to one account, so the duplicate check cannot race.
       const account = await accountRepository.lockLive(tenantId, accountId, tx)
       if (!account) throw notFoundError('financeAccount')
+      const holdings = HOLDINGS_FORMATS.some((format) => format === account.statementFormat)
+      if (holdings !== (fileType === 'xlsx')) {
+        throw new HttpError(
+          holdings ? HOLDINGS_ACCOUNT_TAKES_XLSX_MESSAGE : STATEMENT_ACCOUNT_TAKES_PDF_MESSAGE,
+          400,
+          STATEMENT_FILE_TYPE_MISMATCH_CODE
+        )
+      }
       const existing = await statementRepository.findBySha(tenantId, accountId, fileSha256, tx)
       if (existing) return { statement: existing, duplicate: true }
       const statementId = await statementRepository.newId(tx)
-      const fileKey = objectKey(tenantId, statementId)
+      const fileKey = objectKey(tenantId, statementId, fileType)
       // Set before the put: a timeout can fire after storage kept the object but before the answer arrives.
       storedKey = fileKey
       await putObject(fileKey, bytes)
@@ -162,6 +180,23 @@ export async function listStatements(
     accountId: query.filters.accountId,
     statuses: query.filters.status,
   })
+}
+
+/**
+ * Which holdings uploads among these statements were replaced by a later
+ * upload for the same account and date.
+ * @param tenantId - The household.
+ * @param statements - The statements being shown.
+ * @returns The ids of the superseded ones.
+ */
+export async function supersededStatementIds(
+  tenantId: string,
+  statements: FinanceStatement[]
+): Promise<Set<string>> {
+  return holdingRepository.supersededStatementIds(
+    tenantId,
+    statements.map((row) => row.id)
+  )
 }
 
 /**
@@ -267,7 +302,12 @@ export async function deleteStatement(
     const current = await statementRepository.lockById(tenantId, statementId, tx)
     if (!current) throw notFoundError('financeStatement')
     await detachStatement(tx, current)
+    // Read before the delete: the cascade removes the snapshot with its statement.
+    const snapshot = await holdingRepository.findByStatement(tenantId, statementId, tx)
     await statementRepository.delete(tenantId, statementId, tx)
+    // Under the account lock taken above (setCurrent has no lock of its own): the next latest upload of the date takes over, and the date disappears when none is left.
+    if (snapshot?.isCurrent)
+      await holdingRepository.setCurrent(snapshot.accountId, snapshot.asOf, tx)
     await record(
       {
         action: 'finance.statement_deleted',

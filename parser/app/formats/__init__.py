@@ -38,10 +38,17 @@ def parse_with_registry(
 
 
 def _register_builtin() -> None:
-    from app.formats import axis_savings, hdfc_credit_card, hdfc_savings, idfc_savings
+    from app.formats import (
+        axis_savings,
+        hdfc_credit_card,
+        hdfc_savings,
+        icici_credit_card,
+        idfc_savings,
+    )
 
     register("hdfc_savings", hdfc_savings)
     register("hdfc_credit_card", hdfc_credit_card)
+    register("icici_credit_card", icici_credit_card)
     register("idfc_savings", idfc_savings)
     register("axis_savings", axis_savings)
 

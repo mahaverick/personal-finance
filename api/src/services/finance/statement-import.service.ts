@@ -20,6 +20,8 @@ import { randomUUID, createHash } from 'node:crypto'
 import { UnrecoverableError } from 'bullmq'
 import { z } from 'zod'
 import {
+  HOLDINGS_REVIEW_EMAIL_MESSAGE,
+  HOLDINGS_FORMATS,
   STATEMENT_ACCOUNT_MISMATCH_MESSAGE,
   STATEMENT_ACCOUNT_REMOVED_MESSAGE,
   STATEMENT_FAILED_MESSAGES,
@@ -50,6 +52,7 @@ import {
 } from '@/services/finance/account.service'
 import { alertCardInterestQuietly } from '@/services/finance/card-alert.service'
 import { reconcileQuietly } from '@/services/finance/finance-reconcile.service'
+import { storeHoldingsImport } from '@/services/finance/holdings-import.service'
 import {
   parseStatement,
   type ParsedCheck,
@@ -83,11 +86,13 @@ const CHECK_TOLERANCE_MINOR = 100
 
 /**
  * The card checks the parser reports for information only: HDFC's summary
- * splits a few rupees between its columns differently while the net matches.
+ * splits a few rupees between its columns differently while the net matches,
+ * and so does ICICI's purchases line against its debits.
  */
 const INFORMATIONAL_CHECKS: ReadonlySet<string> = new Set([
   'debits_vs_purchases_plus_finance',
   'credits_vs_payments',
+  'purchases_vs_debits',
 ])
 
 /**
@@ -182,20 +187,26 @@ const SAVINGS_CHAIN_RULE: ChainRule = {
 }
 
 /**
- * The chain rule of each layout. A card statement follows the previous one
- * when it starts after it ends and its billing period ends at most 35 days
- * later, so a missing month breaks the chain instead of failing it.
+ * The chain rule of every card layout. A card statement follows the previous
+ * one when it starts after it ends and its billing period ends at most 35
+ * days later, so a missing month breaks the chain instead of failing it.
+ */
+const CARD_CHAIN_RULE: ChainRule = {
+  opening: 'previous_dues_minor',
+  closing: 'total_due_minor',
+  touches: (earlier, later) =>
+    daysBetween(earlier.end, later.start) >= 1 && daysBetween(earlier.end, later.end) <= 35,
+}
+
+/**
+ * The chain rule of each layout.
  */
 const CHAIN_RULES: Record<ParseResult['format'], ChainRule> = {
   hdfc_savings: SAVINGS_CHAIN_RULE,
   idfc_savings: SAVINGS_CHAIN_RULE,
   axis_savings: SAVINGS_CHAIN_RULE,
-  hdfc_credit_card: {
-    opening: 'previous_dues_minor',
-    closing: 'total_due_minor',
-    touches: (earlier, later) =>
-      daysBetween(earlier.end, later.start) >= 1 && daysBetween(earlier.end, later.end) <= 35,
-  },
+  hdfc_credit_card: CARD_CHAIN_RULE,
+  icici_credit_card: CARD_CHAIN_RULE,
 }
 
 /**
@@ -287,6 +298,14 @@ export async function importStatement(
     return
   }
   const result = outcome.result
+  if (result.kind === 'holdings') {
+    // No lines, chain or card alert: the snapshot is the whole import.
+    const stored = await withTransaction((tx) =>
+      storeHoldingsImport(tx, tenantId, statementId, result)
+    )
+    if (stored) await notifyUploader(stored, runId)
+    return
+  }
   if (lastFour(result.account_mask) !== account.numberMask) {
     await finishWithoutRows(
       claimed,
@@ -884,6 +903,26 @@ async function notifyUploader(statement: FinanceStatement, runId: string): Promi
     const firstName = user.firstName ?? MISSING_FIRST_NAME_FALLBACK
     const dedupeKey = `statement-${createHash('sha256').update(runId).digest('hex').slice(0, 40)}`
     const metadata = { statementId: statement.id, accountId: account.id, status: statement.status }
+    const isHoldings =
+      statement.parserFormat !== null &&
+      (HOLDINGS_FORMATS as readonly string[]).includes(statement.parserFormat)
+    if (isHoldings && statement.status === 'imported') {
+      // In-app only: the transactions mail would count the wrong thing.
+      const count = statement.importedCount ?? 0
+      const asOf = statement.periodEnd === null ? 'its date' : dayText(statement.periodEnd)
+      await addNotificationJob(
+        {
+          userId,
+          type: 'finance_statement_imported',
+          title: 'Holdings imported',
+          body: `${account.name}, as of ${asOf}: ${String(count)} ${count === 1 ? 'holding' : 'holdings'} imported.`,
+          metadata: { ...metadata, templateKey: 'finance_statement_imported' },
+          dedupeKey,
+        },
+        { jobId: dedupeKey }
+      )
+      return
+    }
     if (statement.status === 'imported') {
       const count = String(statement.importedCount ?? 0)
       const period =
@@ -914,9 +953,11 @@ async function notifyUploader(statement: FinanceStatement, runId: string): Promi
       )
       return
     }
+    let reviewMessage = STATEMENT_REVIEW_EMAIL_MESSAGE
+    if (isHoldings) reviewMessage = HOLDINGS_REVIEW_EMAIL_MESSAGE
     const detail =
       statement.status === 'needs_review'
-        ? STATEMENT_REVIEW_EMAIL_MESSAGE
+        ? reviewMessage
         : (statement.statusDetail ?? STATEMENT_FAILED_MESSAGES.rejected)
     await addNotificationJob(
       {

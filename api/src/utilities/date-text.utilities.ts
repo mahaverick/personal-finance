@@ -76,3 +76,18 @@ export function formatDateInZone(date: Date, timeZone: string): string {
   const month = MONTH_NAMES[part('month') - 1] ?? ''
   return `${String(part('day'))} ${month} ${String(part('year'))}`
 }
+
+/**
+ * The calendar day an instant falls on in a time zone, as a machine reads it.
+ * @param date - The instant.
+ * @param timeZone - An IANA zone name, such as `Asia/Kolkata`.
+ * @returns `YYYY-MM-DD`.
+ */
+export function isoDayInZone(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date)
+}

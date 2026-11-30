@@ -6,6 +6,7 @@ describe('statementFormatFor', () => {
     expect(statementFormatFor('hdfc', 'savings')).toBe('hdfc_savings')
     expect(statementFormatFor('idfc_first', 'savings')).toBe('idfc_savings')
     expect(statementFormatFor('axis', 'savings')).toBe('axis_savings')
+    expect(statementFormatFor('icici', 'credit_card')).toBe('icici_credit_card')
   })
 
   it('returns null for an account tracked by hand', () => {

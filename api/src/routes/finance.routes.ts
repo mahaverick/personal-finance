@@ -13,10 +13,11 @@
 import { Router } from 'express'
 import { RATE_LIMITS } from '@/constants/rate-limit.constants'
 import { financeAccountController } from '@/controllers/finance-account.controller'
+import { financeHoldingsController } from '@/controllers/finance-holdings.controller'
 import { financeStatementController } from '@/controllers/finance-statement.controller'
 import { financeSummaryController } from '@/controllers/finance-summary.controller'
 import { financeTransactionController } from '@/controllers/finance-transaction.controller'
-import { requireJsonContentType, requirePdfBody } from '@/middlewares/content-type.middleware'
+import { requireJsonContentType, requireStatementBody } from '@/middlewares/content-type.middleware'
 import { seedFinance } from '@/middlewares/finance-seed.middleware'
 import { createRateLimiter } from '@/middlewares/rate-limit.middleware'
 import { requireStrongSession } from '@/middlewares/strong-session.middleware'
@@ -67,11 +68,11 @@ export function createFinanceRouter(): Router {
     financeAccountController.setPassword
   )
 
-  // The one write that takes a PDF, not JSON: requirePdfBody refuses every other content type.
+  // The one write that takes a PDF or XLSX, not JSON: requireStatementBody refuses every other content type.
   router.post(
     '/accounts/:accountId/statements',
     writeLimiter,
-    requirePdfBody,
+    requireStatementBody,
     financeStatementController.upload
   )
   router.get('/statements', financeStatementController.list)
@@ -89,6 +90,7 @@ export function createFinanceRouter(): Router {
     financeStatementController.remove
   )
 
+  router.get('/holdings', financeHoldingsController.get)
   router.get('/summary', financeSummaryController.get)
   router.get('/settings', financeTransactionController.settings)
 

@@ -46,6 +46,8 @@ export const FINANCE_STATEMENT_FORMATS = [
   'hdfc_credit_card',
   'idfc_savings',
   'axis_savings',
+  'icici_credit_card',
+  'zerodha_holdings',
 ] as const
 
 /**
@@ -61,6 +63,8 @@ export const STATEMENT_FORMAT_ACCOUNTS = {
   hdfc_credit_card: { institution: 'hdfc', kind: 'credit_card' },
   idfc_savings: { institution: 'idfc_first', kind: 'savings' },
   axis_savings: { institution: 'axis', kind: 'savings' },
+  icici_credit_card: { institution: 'icici', kind: 'credit_card' },
+  zerodha_holdings: { institution: 'zerodha', kind: 'broker' },
 } as const satisfies Record<
   FinanceStatementFormat,
   { institution: FinanceInstitution; kind: FinanceAccountKind }
@@ -195,6 +199,41 @@ export const STATEMENT_UPLOAD_LIMIT = '15mb'
 export const PDF_MAGIC = '%PDF-'
 
 /**
+ * The bytes every XLSX file (a zip archive) starts with.
+ */
+export const XLSX_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04])
+
+/**
+ * The statement formats whose upload is an XLSX holdings export, not a PDF.
+ */
+export const HOLDINGS_FORMATS = ['zerodha_holdings'] as const
+
+/**
+ * How old a holdings snapshot may be, in days, before it is marked stale.
+ */
+export const HOLDINGS_STALE_DAYS = 45
+
+/**
+ * The asset classes a holdings export lists.
+ */
+export const HOLDING_ASSET_CLASSES = ['equity', 'mutual_fund'] as const
+
+/**
+ * One of `HOLDING_ASSET_CLASSES`.
+ */
+export type HoldingAssetClass = (typeof HOLDING_ASSET_CLASSES)[number]
+
+/**
+ * What an uploaded statement file is.
+ */
+export type StatementFileType = 'pdf' | 'xlsx'
+
+/**
+ * The media type of an XLSX upload.
+ */
+export const XLSX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+/**
  * The 400 code for an upload whose bytes are not a PDF.
  */
 export const NOT_A_PDF_CODE = 'NOT_A_PDF'
@@ -202,7 +241,26 @@ export const NOT_A_PDF_CODE = 'NOT_A_PDF'
 /**
  * The 400 message for an upload whose bytes are not a PDF.
  */
-export const NOT_A_PDF_MESSAGE = 'This file is not a PDF. Upload the statement as a PDF file.'
+export const NOT_A_PDF_MESSAGE = 'Upload a PDF statement or an XLSX holdings export'
+
+/**
+ * The 400 code for an upload of the wrong file type for its account: an XLSX
+ * holdings export to an account that takes PDF statements, or a PDF to a
+ * holdings account.
+ */
+export const STATEMENT_FILE_TYPE_MISMATCH_CODE = 'STATEMENT_FILE_TYPE_MISMATCH'
+
+/**
+ * The 400 message for a PDF uploaded to a holdings account.
+ */
+export const HOLDINGS_ACCOUNT_TAKES_XLSX_MESSAGE =
+  'This account takes Zerodha holdings exports (.xlsx), not PDF statements.'
+
+/**
+ * The 400 message for an XLSX holdings export uploaded to an account that takes PDF statements.
+ */
+export const STATEMENT_ACCOUNT_TAKES_PDF_MESSAGE =
+  'This account takes PDF statements, not holdings exports (.xlsx).'
 
 /**
  * The 409 code for a retry from a status that cannot recover.
@@ -336,6 +394,19 @@ export const STATEMENT_ACCOUNT_REMOVED_MESSAGE =
  */
 export const STATEMENT_REVIEW_EMAIL_MESSAGE =
   "We stored this statement's transactions, but its totals don't match. Open the statement to see which check is off."
+
+/**
+ * The status detail of a holdings export whose totals don't match its rows.
+ */
+export const HOLDINGS_REVIEW_DETAIL =
+  "This export's totals don't match its rows. Review the holdings against the broker's report."
+
+/**
+ * What the uploader hears when a holdings export was stored but its totals
+ * don't match its rows. No symbol, quantity or amount.
+ */
+export const HOLDINGS_REVIEW_EMAIL_MESSAGE =
+  "We stored this holdings export, but its totals don't match its rows. Open the statement to review it."
 
 /**
  * The status detail of each parser answer that ends a statement as `failed`.

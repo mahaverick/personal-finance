@@ -91,6 +91,11 @@ export interface FinanceStatementView {
   reconciliation: FinanceStatement['reconciliation']
   parserFormat: FinanceStatement['parserFormat']
   importedCount: number | null
+  /**
+   * True for a holdings export whose snapshot a later upload for the same
+   * account and date replaced; always false for a statement.
+   */
+  superseded: boolean
   createdAt: string
   updatedAt: string
 }
@@ -98,9 +103,13 @@ export interface FinanceStatementView {
 /**
  * Present a statement row, leaving out its object key and hash.
  * @param row - The row.
+ * @param isSuperseded - Whether its holdings snapshot was replaced; false for anything else.
  * @returns The view.
  */
-export function presentFinanceStatement(row: FinanceStatement): FinanceStatementView {
+export function presentFinanceStatement(
+  row: FinanceStatement,
+  isSuperseded = false
+): FinanceStatementView {
   return {
     id: row.id,
     accountId: row.accountId,
@@ -114,6 +123,7 @@ export function presentFinanceStatement(row: FinanceStatement): FinanceStatement
     reconciliation: row.reconciliation,
     parserFormat: row.parserFormat,
     importedCount: row.importedCount,
+    superseded: isSuperseded,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }

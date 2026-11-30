@@ -118,16 +118,22 @@ async function household(): Promise<Household> {
 }
 
 /**
- * Add an HDFC account to the household, owned by the owner.
+ * Add an account to the household, owned by the owner.
  * @param home - The household.
  * @param kind - Savings or credit card.
+ * @param institution - HDFC (the default) or ICICI, which only has a card layout.
  * @returns The account id.
  */
-async function addAccount(home: Household, kind: 'savings' | 'credit_card'): Promise<string> {
-  const format: FinanceStatementFormat = kind === 'savings' ? 'hdfc_savings' : 'hdfc_credit_card'
+async function addAccount(
+  home: Household,
+  kind: 'savings' | 'credit_card',
+  institution: 'hdfc' | 'icici' = 'hdfc'
+): Promise<string> {
+  let format: FinanceStatementFormat = kind === 'savings' ? 'hdfc_savings' : 'hdfc_credit_card'
+  if (institution === 'icici') format = 'icici_credit_card'
   const [row] = await sql<{ id: string }[]>`
     insert into finance_accounts (tenant_id, institution, kind, statement_format, name, number_mask, owner_member_id)
-    values (${home.tenant.id}, 'hdfc', ${kind}, ${format}, ${kind === 'savings' ? 'Joint Savings' : 'Rewards Card'},
+    values (${home.tenant.id}, ${institution}, ${kind}, ${format}, ${kind === 'savings' ? 'Joint Savings' : 'Rewards Card'},
             ${kind === 'savings' ? '1234' : '8406'}, ${home.ownerMemberId})
     returning id`
   if (!row) throw new Error('expected an account row')
@@ -205,6 +211,7 @@ function savingsResult(
   })
   const debitCount = lines.filter((line) => line[3] === 'debit').length
   return {
+    kind: 'statement',
     format: 'hdfc_savings',
     account_mask: '1234',
     period,
@@ -279,6 +286,7 @@ function cardResult(
   })
   const totalDue = previousDuesMinor - credits + debits
   return {
+    kind: 'statement',
     format: 'hdfc_credit_card',
     account_mask: '8406',
     period,
@@ -984,6 +992,55 @@ describe('importStatement', () => {
       expect(interest[0]?.body).toContain('₹4,400')
       expect(interest[0]?.body).not.toMatch(/BOOK|DEPOT|FINANCE CHARGES/)
     }
+  })
+
+  it('an ICICI card statement chains after the previous one and alerts on its interest', async () => {
+    const home = await household()
+    const accountId = await addAccount(home, 'credit_card', 'icici')
+    const january = await addStatement(home, accountId)
+    stubParser({
+      kind: 'parsed',
+      result: {
+        ...cardResult({ start: '2025-12-21', end: '2026-01-20' }, 0, [
+          { date: '2025-12-25', description: 'FAKESHOP', amountMinor: 400_000 },
+        ]),
+        format: 'icici_credit_card',
+      },
+    })
+    await importStatement(home.tenant.id, january.id)
+    expect(await statusOf(home, january.id)).toBe('imported')
+
+    // January closes at 4,000.00; February prints it as its previous dues.
+    const february = await addStatement(home, accountId)
+    const result = cardResult({ start: '2026-01-21', end: '2026-02-20' }, 400_000, [
+      { date: '2026-02-01', description: 'FAKESHOP', amountMinor: 120_000 },
+      { date: '2026-02-20', description: 'Interest Charges', amountMinor: 100_000 },
+    ])
+    stubParser({
+      kind: 'parsed',
+      result: {
+        ...result,
+        format: 'icici_credit_card',
+        summary: { ...result.summary, finance_charges_minor: 100_000 },
+        // ICICI's purchases line splits a few rupees from its debits; the parser still passes the net.
+        reconciliation: {
+          ok: true,
+          checks: [...result.reconciliation.checks, check('purchases_vs_debits', 5000)],
+        },
+      },
+    })
+
+    await importStatement(home.tenant.id, february.id, { runId: 'job-icici' })
+
+    const after = await reload(home, february.id)
+    expect(after.status).toBe('imported')
+    expect(checkNamed(after, 'chain_previous')).toMatchObject({ ok: true, difference_minor: 0 })
+    const alerts = await sql<{ dedupeKey: string }[]>`
+      select dedupe_key as "dedupeKey" from finance_alerts where tenant_id = ${home.tenant.id}`
+    expect(alerts).toEqual([{ dedupeKey: `interest:${february.id}` }])
+    const notices = await noticesFor(home.owner.id)
+    const interest = notices.find((data) => data.type === 'finance_card_interest_charged')
+    expect(interest?.body).toContain('₹1,000')
   })
 
   it('a statement whose totals are off tells the uploader without an amount', async () => {
