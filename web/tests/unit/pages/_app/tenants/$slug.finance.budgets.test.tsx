@@ -509,6 +509,42 @@ describe('the Budgets page', () => {
     expect(within(list).queryByText(/Recent /)).toBeNull()
     expect(within(list).queryByText(/Projected /)).toBeNull()
     expect(within(list).queryByText('Behind')).toBeNull()
+    expect(within(list).getByText('Awaiting statement')).toBeInTheDocument()
+  })
+
+  it('keeps the not started and ended short badges without statement data', async () => {
+    mockBudgets({
+      targets: [
+        target({
+          status: 'not_started',
+          hasPeriodData: false,
+          spentMinor: 0,
+          recentMonthlyMinor: 0,
+          projectedMinor: 0,
+          pct: 0,
+        }),
+        target({
+          id: 't2',
+          name: 'Old target',
+          status: 'ended_short',
+          hasPeriodData: false,
+          awaitingFinalStatement: true,
+          dataThrough: null,
+          requiredMonthlyMinor: null,
+        }),
+      ],
+    })
+    renderAppAt('/tenants/acme/finance/budgets')
+
+    const list = await screen.findByRole('list', { name: 'Spend targets' })
+    const [notStarted, ended] = within(list).getAllByRole('listitem')
+    expect(within(notStarted!).getByText('Not started')).toBeInTheDocument()
+    expect(within(notStarted!).getByText('Needs ₹1,00,000.00/month')).toBeInTheDocument()
+    expect(within(notStarted!).queryByText('Awaiting statement')).toBeNull()
+    expect(within(ended!).getByText('Ended short')).toBeInTheDocument()
+    expect(within(ended!).getByText('waiting for the last statement')).toBeInTheDocument()
+    expect(within(ended!).getByText('No statement yet')).toBeInTheDocument()
+    expect(within(ended!).queryByText('Awaiting statement')).toBeNull()
   })
 
   it('ended_short_waiting_for_the_last_statement', async () => {

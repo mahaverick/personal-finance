@@ -21,9 +21,11 @@ const STATUS_VARIANT: Record<
 
 /**
  * One target: name and status, bar, amount line, pace line and the interest
- * warning. Without a statement in the period there is no pace to judge ("No
- * statement yet"); an ended target still waiting for its last statement is
- * not final, so it is not shown as a loss.
+ * warning. Without a statement in the period there is no pace to judge: a
+ * running target says "No statement yet" (badge "Awaiting statement", not
+ * "Behind"), one not started shows only what it needs a month. An ended
+ * target still waiting for its last statement is not final, so it is not
+ * shown as a loss.
  */
 function SpendTargetRow({
   target,
@@ -34,12 +36,12 @@ function SpendTargetRow({
   canWrite: boolean
   onEdit: (target: SpendTarget) => void
 }) {
-  const isJudged = target.hasPeriodData || target.status === 'reached'
+  const isUnjudgedBehind = target.status === 'behind' && !target.hasPeriodData
   const isFinalShort = target.status === 'ended_short' && !target.awaitingFinalStatement
-  const short = isJudged && (target.status === 'behind' || isFinalShort)
-  const badge = isJudged
-    ? { label: targetStatusLabel(target.status), variant: STATUS_VARIANT[target.status] }
-    : { label: 'Awaiting statement', variant: 'outline' as const }
+  const short = (target.status === 'behind' && target.hasPeriodData) || isFinalShort
+  const badge = isUnjudgedBehind
+    ? { label: 'Awaiting statement', variant: 'outline' as const }
+    : { label: targetStatusLabel(target.status), variant: STATUS_VARIANT[target.status] }
   return (
     <li className="grid min-w-0 gap-1.5 rounded-md border p-3">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -86,6 +88,10 @@ function SpendTargetRow({
             Recent {formatInr(target.recentMonthlyMinor)}/month
           </span>
           <span className="inline-block">Projected {formatInr(target.projectedMinor)}</span>
+        </p>
+      ) : target.status === 'not_started' && target.requiredMonthlyMinor !== null ? (
+        <p className="text-sm text-muted-foreground tabular-nums">
+          Needs {formatInr(target.requiredMonthlyMinor)}/month
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">No statement yet</p>
