@@ -4,7 +4,8 @@
  * sends are for display only and decide nothing here.
  */
 import { formatInr, monthLabel } from '@/lib/finance-format'
-import type { FinanceCategory, SpendTargetStatus } from '@/types/finance.types'
+import { formatDay } from '@/lib/finance-holdings'
+import type { BudgetsOverview, FinanceCategory, SpendTargetStatus } from '@/types/finance.types'
 
 /** What `paceLabel` reads of a budget row. */
 export interface PaceInput {
@@ -17,14 +18,18 @@ export interface PaceInput {
 /**
  * The words beside a budget's bar.
  * @param budget - The row's amount, spend and pace.
- * @returns "Over by ₹x" past the amount; in the current month "Ahead of pace" or "On pace"; in any other month "Under by ₹x" (or "On budget" to the rupee).
+ * @param isIncomplete - True when some account's statements stop short of the month (or today):
+ * the current month's pace words then end "so far", since more spending may still arrive.
+ * @returns "Over by ₹x" past the amount; in the current month "Ahead of pace" or "On pace"
+ * (with " so far" when incomplete); in any other month "Under by ₹x" (or "On budget" to the rupee).
  */
-export function paceLabel(budget: PaceInput): string {
+export function paceLabel(budget: PaceInput, isIncomplete = false): string {
   if (budget.spentMinor > budget.amountMinor) {
     return `Over by ${formatInr(budget.spentMinor - budget.amountMinor)}`
   }
   if (budget.expectedByTodayMinor !== null) {
-    return budget.spentMinor > budget.expectedByTodayMinor ? 'Ahead of pace' : 'On pace'
+    const words = budget.spentMinor > budget.expectedByTodayMinor ? 'Ahead of pace' : 'On pace'
+    return isIncomplete ? `${words} so far` : words
   }
   return budget.spentMinor === budget.amountMinor
     ? 'On budget'
@@ -112,4 +117,66 @@ export function categoryChoices(
       }
     })
     .sort((a, b) => a.label.localeCompare(b.label))
+}
+
+const LONG_MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const
+
+/**
+ * A `YYYY-MM` month in full words.
+ * @param month - `YYYY-MM`.
+ * @returns "November 2026", or the input when it is not a month.
+ */
+export function longMonthLabel(month: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(month)
+  const name = match === null ? undefined : LONG_MONTH_NAMES[Number(match[2]) - 1]
+  return match === null || name === undefined ? month : `${name} ${match[1]}`
+}
+
+/**
+ * Names joined for a sentence: "A", "A and B", "A, B and C".
+ * @param names - The names.
+ */
+function joinNames(names: readonly string[]): string {
+  return names.length <= 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+/**
+ * The coverage note's sentences: accounts whose statements stop inside the
+ * month, grouped by the day they reach, then the accounts with none for it.
+ * @param overview - The month's budgets overview.
+ * @returns "Statements reach only 20 Nov 2026 for A." per day, then "No statement for November 2026 yet for B and C."
+ */
+export function coverageSentences(overview: BudgetsOverview): string[] {
+  const byDay = new Map<string, string[]>()
+  for (const account of overview.dataThrough) {
+    if (account.periodEnd === null || !overview.partialAccountIds.includes(account.accountId)) {
+      continue
+    }
+    byDay.set(account.periodEnd, [...(byDay.get(account.periodEnd) ?? []), account.name])
+  }
+  const sentences = [...byDay.entries()]
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .map(([day, names]) => `Statements reach only ${formatDay(day)} for ${joinNames(names)}.`)
+  const none = overview.dataThrough
+    .filter((account) => overview.uncoveredAccountIds.includes(account.accountId))
+    .map((account) => account.name)
+  if (none.length > 0) {
+    sentences.push(`No statement for ${longMonthLabel(overview.month)} yet for ${joinNames(none)}.`)
+  }
+  return sentences
 }

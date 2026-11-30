@@ -51,15 +51,17 @@ export function UsageBar({
 /** One budget: name, bar, spend of amount, share and the pace words. */
 function BudgetRow({
   budget,
+  isIncomplete,
   canWrite,
   onEdit,
 }: {
   budget: Budget
+  isIncomplete: boolean
   canWrite: boolean
   onEdit: (budget: Budget) => void
 }) {
   const over = budget.spentMinor > budget.amountMinor
-  const label = paceLabel(budget)
+  const label = paceLabel(budget, isIncomplete)
   const tick =
     budget.expectedByTodayMinor === null
       ? undefined
@@ -103,17 +105,26 @@ function BudgetRow({
 /** The month's budgets, one column. */
 export function BudgetList({
   budgets,
+  isIncomplete,
   canWrite,
   onEdit,
 }: {
   budgets: readonly Budget[]
+  /** Some account's statements stop short of the month: the pace words say "so far". */
+  isIncomplete: boolean
   canWrite: boolean
   onEdit: (budget: Budget) => void
 }) {
   return (
     <ul aria-label="Budgets" className="grid min-w-0 gap-3">
       {budgets.map((budget) => (
-        <BudgetRow key={budget.id} budget={budget} canWrite={canWrite} onEdit={onEdit} />
+        <BudgetRow
+          key={budget.id}
+          budget={budget}
+          isIncomplete={isIncomplete}
+          canWrite={canWrite}
+          onEdit={onEdit}
+        />
       ))}
     </ul>
   )

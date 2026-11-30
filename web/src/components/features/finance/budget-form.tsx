@@ -1,5 +1,6 @@
 import { useForm } from '@tanstack/react-form'
-import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
 import { ChoiceSelect, type Choice } from '@/components/features/finance/choice-select'
 import { BusyButton } from '@/components/shared/busy-button'
 import { Pii } from '@/components/shared/pii'
@@ -28,6 +29,7 @@ import { categoryChoices, minorToRupees, rupeesToMinor } from '@/lib/finance-bud
 import { formatInr } from '@/lib/finance-format'
 import { toast } from '@/lib/toast'
 import {
+  budgetAverageQueryOptions,
   useCreateBudget,
   useDeleteBudget,
   useUpdateBudget,
@@ -43,12 +45,15 @@ import type { Budget, FinanceCategory, FinanceMember } from '@/types/finance.typ
 /** The form inside the sheet: a new budget, or the amount and warning of one. */
 function BudgetForm({
   slug,
+  month,
   budget,
   categories,
   members,
   onDone,
 }: {
   slug: string
+  /** The month on screen, `YYYY-MM`: a new budget's average is of the three months before it. */
+  month: string
   /** The budget being edited; a new one when absent. */
   budget: Budget | null
   categories: readonly FinanceCategory[]
@@ -59,7 +64,12 @@ function BudgetForm({
   const update = useUpdateBudget(slug)
   const remove = useDeleteBudget(slug)
   const serverErrors = useServerErrors()
+  const queryClient = useQueryClient()
   const [confirming, setConfirming] = useState(false)
+  /** The average of the chosen category and person, for a new budget; null until read. */
+  const [average, setAverage] = useState<number | null>(null)
+  /** Set once the person types an amount: an average never replaces a typed value. */
+  const typedAmount = useRef(false)
   const choices = categoryChoices(categories)
   const personChoices: Choice[] = [
     { value: EVERYONE_VALUE, label: 'Everyone' },
@@ -105,6 +115,33 @@ function BudgetForm({
     },
   })
 
+  /**
+   * Reads the chosen category and person's three-month average and puts it in
+   * the amount, unless the person typed one. A late answer for an earlier
+   * choice is dropped.
+   */
+  async function prefillAverage() {
+    const { categoryId, memberId } = form.state.values
+    if (budget !== null || categoryId === '') return
+    const member = memberId === EVERYONE_VALUE ? null : memberId
+    try {
+      const { threeMonthAverageMinor } = await queryClient.fetchQuery(
+        budgetAverageQueryOptions(slug, categoryId, member, month)
+      )
+      const now = form.state.values
+      if (now.categoryId !== categoryId || now.memberId !== memberId) return
+      setAverage(threeMonthAverageMinor)
+      if (!typedAmount.current) {
+        form.setFieldValue(
+          'amount',
+          threeMonthAverageMinor > 0 ? minorToRupees(threeMonthAverageMinor) : ''
+        )
+      }
+    } catch {
+      setAverage(null)
+    }
+  }
+
   /** Removes the budget after the second click. */
   async function deleteBudget() {
     if (budget === null) return
@@ -135,6 +172,7 @@ function BudgetForm({
                   onValueChange={(next) => {
                     field.handleChange(next)
                     serverErrors.clearField('categoryId')
+                    void prefillAverage()
                   }}
                 />
                 <FormDescription>
@@ -154,6 +192,7 @@ function BudgetForm({
                   onValueChange={(next) => {
                     field.handleChange(next)
                     serverErrors.clearField('memberId')
+                    void prefillAverage()
                   }}
                 />
                 <FormMessage />
@@ -183,11 +222,17 @@ function BudgetForm({
                 value={fieldValue(field.state.value)}
                 onBlur={field.handleBlur}
                 onChange={(event) => {
+                  typedAmount.current = true
                   field.handleChange(event.target.value)
                   serverErrors.clearField('amountMinor')
                 }}
               />
             </FormControl>
+            {budget === null && average !== null && average > 0 && (
+              <FormDescription>
+                The last three months averaged {formatInr(average)}.
+              </FormDescription>
+            )}
             {budget !== null && budget.threeMonthAverageMinor > 0 && (
               <FormDescription>
                 The last three months averaged {formatInr(budget.threeMonthAverageMinor)}.{' '}
@@ -258,12 +303,15 @@ function BudgetForm({
  */
 export function BudgetSheet({
   slug,
+  month,
   target,
   categories,
   members,
   onClose,
 }: {
   slug: string
+  /** The month on screen, `YYYY-MM`. */
+  month: string
   /** `'new'` to add, a budget to edit it; the sheet is closed for `null`. */
   target: Budget | 'new' | null
   categories: readonly FinanceCategory[]
@@ -284,6 +332,7 @@ export function BudgetSheet({
           <BudgetForm
             key={budget?.id ?? 'new'}
             slug={slug}
+            month={month}
             budget={budget}
             categories={categories}
             members={members}

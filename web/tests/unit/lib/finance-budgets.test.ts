@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
   adjacentMonth,
+  coverageSentences,
+  longMonthLabel,
   monthChoices,
   paceLabel,
   rupeesToMinor,
@@ -37,6 +39,13 @@ describe('paceLabel', () => {
 
   it('pace_label: exactly the amount in the current month is not over', () => {
     expect(paceLabel(budget({ spentMinor: 600000 }))).toBe('Ahead of pace')
+  })
+
+  it('pace_label: with statements missing, the current month says so far', () => {
+    expect(paceLabel(budget({ spentMinor: 450000 }), true)).toBe('On pace so far')
+    expect(paceLabel(budget({ spentMinor: 450001 }), true)).toBe('Ahead of pace so far')
+    expect(paceLabel(budget({ spentMinor: 740000 }), true)).toBe('Over by ₹1,400.00')
+    expect(paceLabel(budget({ expectedByTodayMinor: null }), true)).toBe('Under by ₹1,900.00')
   })
 })
 
@@ -79,5 +88,54 @@ describe('months', () => {
     expect(choices[0]).toEqual({ value: '2026-11', label: 'Nov 2026' })
     expect(choices.at(-1)?.value).toBe('2025-12')
     expect(monthChoices('2026-11', '2024-02')).toHaveLength(13)
+  })
+})
+
+describe('coverageSentences', () => {
+  /** One account's coverage row. */
+  const account = (accountId: string, name: string, periodEnd: string | null) => ({
+    accountId,
+    name,
+    periodEnd,
+  })
+
+  it('groups the partly covered accounts by day, then names those with none', () => {
+    expect(
+      coverageSentences({
+        month: '2026-11',
+        dataThrough: [
+          account('a', 'Card A', '2026-11-20'),
+          account('b', 'Card B', '2026-11-12'),
+          account('c', 'Card C', '2026-11-20'),
+          account('d', 'Card D', null),
+          account('e', 'Card E', '2026-10-25'),
+          account('f', 'Card F', '2026-11-30'),
+        ],
+        partialAccountIds: ['a', 'b', 'c'],
+        uncoveredAccountIds: ['d', 'e'],
+        budgets: [],
+      })
+    ).toEqual([
+      'Statements reach only 12 Nov 2026 for Card B.',
+      'Statements reach only 20 Nov 2026 for Card A and Card C.',
+      'No statement for November 2026 yet for Card D and Card E.',
+    ])
+  })
+
+  it('says nothing when every account covers the month', () => {
+    expect(
+      coverageSentences({
+        month: '2026-10',
+        dataThrough: [account('a', 'Card A', '2026-11-20')],
+        partialAccountIds: [],
+        uncoveredAccountIds: [],
+        budgets: [],
+      })
+    ).toEqual([])
+  })
+
+  it('names the month in full', () => {
+    expect(longMonthLabel('2027-01')).toBe('January 2027')
+    expect(longMonthLabel('nope')).toBe('nope')
   })
 })

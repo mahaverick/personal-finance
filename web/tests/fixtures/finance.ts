@@ -258,14 +258,19 @@ export const FINANCE_HOLDINGS_EMPTY: HoldingsView = {
   rows: [],
 }
 
-/** A month of budgets: one on pace, one over, one for a person, and a card with no statement yet. */
+/**
+ * A month of budgets: one on pace, one over, one for a person. As of 30 Nov
+ * 2026 the salary account's statements reach only 20 Nov (partial) and the
+ * card's last statement ends in October (none for November).
+ */
 export const FINANCE_BUDGETS: BudgetsOverview = {
   month: '2026-11',
   dataThrough: [
     { accountId: ACCOUNT_SAVINGS_ID, name: 'Salary account', periodEnd: '2026-11-20' },
-    { accountId: ACCOUNT_CARD_ID, name: 'Shopping card', periodEnd: null },
+    { accountId: ACCOUNT_CARD_ID, name: 'Shopping card', periodEnd: '2026-10-25' },
   ],
   uncoveredAccountIds: [ACCOUNT_CARD_ID],
+  partialAccountIds: [ACCOUNT_SAVINGS_ID],
   budgets: [
     {
       id: '84000000-0000-4000-8000-000000000001',
@@ -298,7 +303,10 @@ export const FINANCE_BUDGETS: BudgetsOverview = {
   ],
 }
 
-/** One spend target that is behind, with interest charged. */
+/**
+ * One spend target that is behind, with interest charged, as the API answers
+ * it on 30 Nov 2026 with the card's data through 25 Oct (projection from 26 Oct).
+ */
 export const FINANCE_SPEND_TARGETS: SpendTargetsView = {
   targets: [
     {
@@ -306,20 +314,23 @@ export const FINANCE_SPEND_TARGETS: SpendTargetsView = {
       name: 'Card retention',
       accountId: ACCOUNT_CARD_ID,
       accountName: 'Shopping card',
+      accountKind: 'credit_card',
       amountMinor: 100000000,
       startsOn: '2026-06-01',
       endsOn: '2027-05-31',
       excludedCategoryIds: [],
       spentMinor: 40000000,
       interestMinor: 125000,
-      dataThrough: '2026-11-20',
+      dataThrough: '2026-10-25',
       remainingMinor: 60000000,
       pct: 40,
-      monthsLeft: 6,
-      requiredMonthlyMinor: 10000000,
-      recentMonthlyMinor: 7500000,
-      projectedMinor: 85000000,
+      monthsLeft: 6.01,
+      requiredMonthlyMinor: 9980328,
+      recentMonthlyMinor: 7610000,
+      projectedMinor: 94500000,
       status: 'behind',
+      hasPeriodData: true,
+      awaitingFinalStatement: false,
     },
   ],
 }

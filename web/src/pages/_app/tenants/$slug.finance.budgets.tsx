@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { pageTitle } from '@/constants/app'
 import { useWorkspacePageTitle } from '@/hooks/use-workspace-page-title'
-import { adjacentMonth, monthChoices } from '@/lib/finance-budgets'
+import { adjacentMonth, coverageSentences, monthChoices } from '@/lib/finance-budgets'
 import { monthLabel } from '@/lib/finance-format'
 import { formatDay } from '@/lib/finance-holdings'
 import { useFinanceAccounts, useFinanceMembers } from '@/queries/finance-accounts.queries'
@@ -39,11 +39,9 @@ function thisMonth(): string {
     .slice(0, 7)
 }
 
-/** Which accounts the figures reach, and which still lack a statement for the month. */
+/** Which accounts the figures reach, which stop inside the month, and which have nothing for it. */
 function Coverage({ overview }: { overview: BudgetsOverview }) {
-  const uncovered = overview.dataThrough.filter((account) =>
-    overview.uncoveredAccountIds.includes(account.accountId)
-  )
+  const sentences = coverageSentences(overview)
   return (
     <>
       {overview.dataThrough.length > 0 && (
@@ -57,10 +55,13 @@ function Coverage({ overview }: { overview: BudgetsOverview }) {
             .join(', ')}
         </p>
       )}
-      {uncovered.length > 0 && (
+      {sentences.length > 0 && (
         <Note tone="warning">
-          Spending is incomplete for {uncovered.map((account) => account.name).join(', ')}: no
-          statement covers {monthLabel(overview.month)} yet.
+          {sentences.map((sentence) => (
+            <span key={sentence} className="block">
+              {sentence}
+            </span>
+          ))}
         </Note>
       )}
     </>
@@ -91,7 +92,14 @@ function BudgetsSection({
           No budgets yet.{canWrite ? ' Add one to see how a month is going.' : ''}
         </Note>
       ) : (
-        <BudgetList budgets={overview.budgets} canWrite={canWrite} onEdit={setEditing} />
+        <BudgetList
+          budgets={overview.budgets}
+          isIncomplete={
+            overview.partialAccountIds.length > 0 || overview.uncoveredAccountIds.length > 0
+          }
+          canWrite={canWrite}
+          onEdit={setEditing}
+        />
       )}
       {canWrite && (
         <div>
@@ -102,6 +110,7 @@ function BudgetsSection({
       )}
       <BudgetSheet
         slug={slug}
+        month={overview.month}
         target={editing}
         categories={categories.data ?? []}
         members={members.data ?? []}

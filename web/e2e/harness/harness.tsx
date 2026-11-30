@@ -1366,6 +1366,9 @@ const worker = setupWorker(
   http.get('/api/v1/tenants/:slug/finance/settings', () =>
     ok({ aiCategorisationEnabled: false }, 'Finance settings retrieved.')
   ),
+  http.get('/api/v1/tenants/:slug/finance/budgets/average', () =>
+    ok({ threeMonthAverageMinor: 725000 }, 'Average retrieved.')
+  ),
   http.get('/api/v1/tenants/:slug/finance/budgets', () =>
     ok(FINANCE_BUDGETS, 'Budgets retrieved.')
   ),

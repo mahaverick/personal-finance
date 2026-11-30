@@ -245,7 +245,10 @@ export interface Budget {
 export interface BudgetsOverview {
   month: string
   dataThrough: BudgetDataThrough[]
+  /** Accounts with no statement reaching the month's first day. */
   uncoveredAccountIds: string[]
+  /** Accounts whose newest statement ends inside the month, before its last day (or today). */
+  partialAccountIds: string[]
   budgets: Budget[]
 }
 
@@ -269,6 +272,8 @@ export interface SpendTarget {
   name: string
   accountId: string
   accountName: string
+  /** The account's kind, such as `credit_card` or `savings`. */
+  accountKind: string
   amountMinor: number
   startsOn: string
   endsOn: string
@@ -281,11 +286,17 @@ export interface SpendTarget {
   /** Rounded to one decimal, for display only. */
   pct: number
   monthsLeft: number
-  /** Null once reached or ended. */
+  /** Null once reached or ended; counted from today. */
   requiredMonthlyMinor: number | null
+  /** 0 without statement data in the period. */
   recentMonthlyMinor: number
+  /** Counted from the day after `dataThrough`; the status follows it. */
   projectedMinor: number
   status: SpendTargetStatus
+  /** False while no imported statement reaches into the period. */
+  hasPeriodData: boolean
+  /** Ended short while the statement reaching the last day is not imported yet. */
+  awaitingFinalStatement: boolean
 }
 
 /** `GET /finance/spend-targets`. */

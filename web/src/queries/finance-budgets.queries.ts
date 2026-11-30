@@ -64,6 +64,31 @@ export function useBudgets(slug: string, month?: string) {
 }
 
 /**
+ * The three-month average a new budget would start from.
+ * @param slug - The household.
+ * @param categoryId - The category.
+ * @param memberId - The person; null for everyone.
+ * @param month - `YYYY-MM`, the month the budget is added in.
+ */
+export function budgetAverageQueryOptions(
+  slug: string,
+  categoryId: string,
+  memberId: string | null,
+  month: string
+) {
+  return queryOptions({
+    queryKey: [...financeKeys.budgets(slug), 'average', categoryId, memberId, month] as const,
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await apiClient.get<ApiSuccess<{ threeMonthAverageMinor: number }>>(
+          `/tenants/${slug}/finance/budgets/average`,
+          { params: { categoryId, memberId: memberId ?? undefined, month }, signal }
+        )
+      ),
+  })
+}
+
+/**
  * The household's spend targets and their progress.
  * @param slug - The household.
  */

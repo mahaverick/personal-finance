@@ -19,7 +19,12 @@ const STATUS_VARIANT: Record<
   not_started: 'outline',
 }
 
-/** One target: name and status, bar, amount line, pace line and the interest warning. */
+/**
+ * One target: name and status, bar, amount line, pace line and the interest
+ * warning. Without a statement in the period there is no pace to judge ("No
+ * statement yet"); an ended target still waiting for its last statement is
+ * not final, so it is not shown as a loss.
+ */
 function SpendTargetRow({
   target,
   canWrite,
@@ -29,7 +34,12 @@ function SpendTargetRow({
   canWrite: boolean
   onEdit: (target: SpendTarget) => void
 }) {
-  const short = target.status === 'behind' || target.status === 'ended_short'
+  const isJudged = target.hasPeriodData || target.status === 'reached'
+  const isFinalShort = target.status === 'ended_short' && !target.awaitingFinalStatement
+  const short = isJudged && (target.status === 'behind' || isFinalShort)
+  const badge = isJudged
+    ? { label: targetStatusLabel(target.status), variant: STATUS_VARIANT[target.status] }
+    : { label: 'Awaiting statement', variant: 'outline' as const }
   return (
     <li className="grid min-w-0 gap-1.5 rounded-md border p-3">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -38,7 +48,12 @@ function SpendTargetRow({
           <span className="font-normal text-muted-foreground">· {target.accountName}</span>
         </h3>
         <div className="flex items-center gap-2">
-          <Badge variant={STATUS_VARIANT[target.status]}>{targetStatusLabel(target.status)}</Badge>
+          <Badge variant={target.awaitingFinalStatement ? 'secondary' : badge.variant}>
+            {badge.label}
+          </Badge>
+          {target.awaitingFinalStatement && (
+            <span className="text-xs text-muted-foreground">waiting for the last statement</span>
+          )}
           {canWrite && (
             <Button
               variant="ghost"
@@ -60,22 +75,27 @@ function SpendTargetRow({
           {formatDay(target.startsOn)} to {formatDay(target.endsOn)}
         </span>
       </p>
-      <p className={cn('text-sm tabular-nums', short && 'text-destructive')}>
-        {target.requiredMonthlyMinor !== null && (
+      {target.hasPeriodData ? (
+        <p className={cn('text-sm tabular-nums', short && 'text-destructive')}>
+          {target.requiredMonthlyMinor !== null && (
+            <span className="mr-3 inline-block">
+              Needs {formatInr(target.requiredMonthlyMinor)}/month
+            </span>
+          )}
           <span className="mr-3 inline-block">
-            Needs {formatInr(target.requiredMonthlyMinor)}/month
+            Recent {formatInr(target.recentMonthlyMinor)}/month
           </span>
-        )}
-        <span className="mr-3 inline-block">
-          Recent {formatInr(target.recentMonthlyMinor)}/month
-        </span>
-        <span className="inline-block">Projected {formatInr(target.projectedMinor)}</span>
-      </p>
+          <span className="inline-block">Projected {formatInr(target.projectedMinor)}</span>
+        </p>
+      ) : (
+        <p className="text-sm text-muted-foreground">No statement yet</p>
+      )}
       {target.interestMinor > 0 && (
         <p className="min-w-0 text-sm wrap-break-word text-amber-700 dark:text-amber-400">
           <span aria-hidden="true">⚠ </span>
-          {formatInr(target.interestMinor)} interest and fees charged on this card in the period —
-          paying in full avoids it.
+          {formatInr(target.interestMinor)} interest and fees charged on this{' '}
+          {target.accountKind === 'credit_card' ? 'card' : 'account'} in the period — paying in full
+          avoids it.
         </p>
       )}
       {target.dataThrough !== null && (
