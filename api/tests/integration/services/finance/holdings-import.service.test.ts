@@ -8,8 +8,12 @@
  */
 import { randomUUID } from 'node:crypto'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { STATEMENT_ACCOUNT_MISMATCH_MESSAGE } from '@/constants/finance.constants'
+import {
+  HOLDINGS_REVIEW_EMAIL_MESSAGE,
+  STATEMENT_ACCOUNT_MISMATCH_MESSAGE,
+} from '@/constants/finance.constants'
 import type { FinanceStatement } from '@/database/models/finance-statement.model'
+import type { NotificationJobData } from '@/jobs/notification.job'
 import { FinanceHoldingRepository } from '@/repositories/finance-holding.repository'
 import { FinanceStatementRepository } from '@/repositories/finance-statement.repository'
 import { TenantRepository } from '@/repositories/tenant.repository'
@@ -30,6 +34,7 @@ import { deleteObject, putObject } from '@/services/object-storage.service'
 import { closeQueue, getNotificationQueue, getStatementImportQueue } from '@/services/queue.service'
 import { truncateAuditLogs } from '../../../helpers/audit-log'
 import { createTrackedUser, deleteTrackedUsers } from '../../../helpers/platform-users'
+import { queuedJobs } from '../../../helpers/queue-jobs'
 
 const tenantRepository = new TenantRepository()
 const statementRepository = new FinanceStatementRepository()
@@ -428,6 +433,77 @@ describe('importing a holdings export', () => {
     for (const [request] of parse.mock.calls) {
       expect(request.file.toString()).toBe(`PK synthetic ${upload.id}`)
     }
+  })
+})
+
+/**
+ * The notices the uploader was sent.
+ * @param home - The household.
+ * @returns The notification payloads.
+ */
+async function noticesFor(home: Home): Promise<NotificationJobData[]> {
+  const jobs = await queuedJobs<NotificationJobData>(getNotificationQueue())
+  return jobs.map((job) => job.data).filter((data) => data.userId === home.ownerId)
+}
+
+/**
+ * Text that must never reach a notice: a symbol, an ISIN, a quantity or an amount.
+ */
+const FORBIDDEN_IN_NOTICE = /TESTCO|INE0000|10\.5|120000|1,200|AB1234/
+
+describe('holdings notices', () => {
+  it('an imported export tells the uploader the date and count only, in-app', async () => {
+    const home = await household()
+    const upload = await addUpload(home, await addAccount(home))
+    stubParser(holdingsResult())
+
+    await importStatement(home.tenantId, upload.id)
+
+    const [notice, ...rest] = await noticesFor(home)
+    expect(rest).toEqual([])
+    expect(notice).toMatchObject({
+      type: 'finance_statement_imported',
+      title: 'Holdings imported',
+      body: 'Zerodha, as of 20 November 2026: 2 holdings imported.',
+    })
+    expect(notice?.email).toBeUndefined()
+    expect(JSON.stringify(notice)).not.toMatch(FORBIDDEN_IN_NOTICE)
+  })
+
+  it('a needs_review export says its totals do not match its rows, without figures', async () => {
+    const home = await household()
+    const upload = await addUpload(home, await addAccount(home))
+    stubParser(
+      holdingsResult({
+        reconciliation: {
+          ok: false,
+          checks: [{ name: 'total', expected_minor: 5, actual_minor: 1, difference_minor: -4 }],
+          quantity_basis: 'held',
+        },
+      })
+    )
+
+    await importStatement(home.tenantId, upload.id)
+
+    const [notice, ...rest] = await noticesFor(home)
+    expect(rest).toEqual([])
+    expect(notice).toMatchObject({
+      type: 'finance_statement_needs_attention',
+      body: `Zerodha: ${HOLDINGS_REVIEW_EMAIL_MESSAGE}`,
+    })
+    expect(notice?.body).not.toContain('transactions')
+    expect(JSON.stringify(notice)).not.toMatch(FORBIDDEN_IN_NOTICE)
+  })
+
+  it('an account mismatch keeps the existing message', async () => {
+    const home = await household()
+    const upload = await addUpload(home, await addAccount(home))
+    stubParser(holdingsResult({ account_ref: 'AB9999' }))
+
+    await importStatement(home.tenantId, upload.id)
+
+    const [notice] = await noticesFor(home)
+    expect(notice?.body).toBe(`Zerodha: ${STATEMENT_ACCOUNT_MISMATCH_MESSAGE}`)
   })
 })
 

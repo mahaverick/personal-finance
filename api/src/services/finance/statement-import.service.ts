@@ -20,6 +20,8 @@ import { randomUUID, createHash } from 'node:crypto'
 import { UnrecoverableError } from 'bullmq'
 import { z } from 'zod'
 import {
+  HOLDINGS_REVIEW_EMAIL_MESSAGE,
+  HOLDINGS_FORMATS,
   STATEMENT_ACCOUNT_MISMATCH_MESSAGE,
   STATEMENT_ACCOUNT_REMOVED_MESSAGE,
   STATEMENT_FAILED_MESSAGES,
@@ -301,8 +303,7 @@ export async function importStatement(
     const stored = await withTransaction((tx) =>
       storeHoldingsImport(tx, tenantId, statementId, result)
     )
-    // An imported export needs no notice (the uploader sees its snapshot); the rest say what is wrong.
-    if (stored && stored.status !== 'imported') await notifyUploader(stored, runId)
+    if (stored) await notifyUploader(stored, runId)
     return
   }
   if (lastFour(result.account_mask) !== account.numberMask) {
@@ -902,6 +903,26 @@ async function notifyUploader(statement: FinanceStatement, runId: string): Promi
     const firstName = user.firstName ?? MISSING_FIRST_NAME_FALLBACK
     const dedupeKey = `statement-${createHash('sha256').update(runId).digest('hex').slice(0, 40)}`
     const metadata = { statementId: statement.id, accountId: account.id, status: statement.status }
+    const isHoldings =
+      statement.parserFormat !== null &&
+      (HOLDINGS_FORMATS as readonly string[]).includes(statement.parserFormat)
+    if (isHoldings && statement.status === 'imported') {
+      // In-app only: the transactions mail would count the wrong thing.
+      const count = statement.importedCount ?? 0
+      const asOf = statement.periodEnd === null ? 'its date' : dayText(statement.periodEnd)
+      await addNotificationJob(
+        {
+          userId,
+          type: 'finance_statement_imported',
+          title: 'Holdings imported',
+          body: `${account.name}, as of ${asOf}: ${String(count)} ${count === 1 ? 'holding' : 'holdings'} imported.`,
+          metadata: { ...metadata, templateKey: 'finance_statement_imported' },
+          dedupeKey,
+        },
+        { jobId: dedupeKey }
+      )
+      return
+    }
     if (statement.status === 'imported') {
       const count = String(statement.importedCount ?? 0)
       const period =
@@ -932,9 +953,11 @@ async function notifyUploader(statement: FinanceStatement, runId: string): Promi
       )
       return
     }
+    let reviewMessage = STATEMENT_REVIEW_EMAIL_MESSAGE
+    if (isHoldings) reviewMessage = HOLDINGS_REVIEW_EMAIL_MESSAGE
     const detail =
       statement.status === 'needs_review'
-        ? STATEMENT_REVIEW_EMAIL_MESSAGE
+        ? reviewMessage
         : (statement.statusDetail ?? STATEMENT_FAILED_MESSAGES.rejected)
     await addNotificationJob(
       {

@@ -7,6 +7,7 @@
  * a symbol, an ISIN or a quantity outside the snapshot's own rows.
  */
 import {
+  HOLDINGS_REVIEW_DETAIL,
   STATEMENT_ACCOUNT_MISMATCH_MESSAGE,
   STATEMENT_ACCOUNT_REMOVED_MESSAGE,
 } from '@/constants/finance.constants'
@@ -24,12 +25,6 @@ import type { HoldingsResult } from '@/services/finance/parser-client.service'
 const accountRepository = new FinanceAccountRepository()
 const holdingRepository = new FinanceHoldingRepository()
 const statementRepository = new FinanceStatementRepository()
-
-/**
- * The detail of a holdings export whose totals do not match its rows.
- */
-const HOLDINGS_REVIEW_DETAIL =
-  "This export's totals don't match its rows. Review the holdings against the broker's report."
 
 /**
  * Whether an export belongs to an account: a Zerodha broker account whose

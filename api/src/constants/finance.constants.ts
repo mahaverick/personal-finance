@@ -377,6 +377,19 @@ export const STATEMENT_REVIEW_EMAIL_MESSAGE =
   "We stored this statement's transactions, but its totals don't match. Open the statement to see which check is off."
 
 /**
+ * The status detail of a holdings export whose totals don't match its rows.
+ */
+export const HOLDINGS_REVIEW_DETAIL =
+  "This export's totals don't match its rows. Review the holdings against the broker's report."
+
+/**
+ * What the uploader hears when a holdings export was stored but its totals
+ * don't match its rows. No symbol, quantity or amount.
+ */
+export const HOLDINGS_REVIEW_EMAIL_MESSAGE =
+  "We stored this holdings export, but its totals don't match its rows. Open the statement to review it."
+
+/**
  * The status detail of each parser answer that ends a statement as `failed`.
  */
 export const STATEMENT_FAILED_MESSAGES = {
