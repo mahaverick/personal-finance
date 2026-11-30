@@ -10,7 +10,11 @@ import type { Response } from 'supertest'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createApp } from '@/app'
 import { getEnv } from '@/configs/env.config'
-import { STATEMENT_ACCOUNT_MISMATCH_MESSAGE } from '@/constants/finance.constants'
+import {
+  HOLDINGS_ACCOUNT_TAKES_XLSX_MESSAGE,
+  STATEMENT_ACCOUNT_TAKES_PDF_MESSAGE,
+  STATEMENT_FILE_TYPE_MISMATCH_CODE,
+} from '@/constants/finance.constants'
 import type { Tenant } from '@/database/models/tenant.model'
 import type { User } from '@/database/models/user.model'
 import { HttpError } from '@/errors/http-error'
@@ -329,26 +333,32 @@ describe('statement upload', () => {
       expect(jobs.map((job) => job.id)).toEqual([statement.id])
     })
 
-    it('an xlsx to a savings account is a 400 mismatch and stores nothing', async () => {
+    it('an xlsx to a savings account is a 400 file-type mismatch and stores nothing', async () => {
       const { token, tenant, accountId } = await household()
 
       const response = await upload(tenant, token, accountId, fakeXlsx(), XLSX_TYPE)
 
       expect(response.status).toBe(400)
-      expect((response.body as Envelope<unknown>).message).toBe(STATEMENT_ACCOUNT_MISMATCH_MESSAGE)
+      expect(response.body).toMatchObject({
+        code: STATEMENT_FILE_TYPE_MISMATCH_CODE,
+        message: STATEMENT_ACCOUNT_TAKES_PDF_MESSAGE,
+      })
       expect(await statementCount(tenant.id)).toBe(0)
       expect(await keysUnder(tenant.id)).toEqual([])
       expect(await queuedJobs(getStatementImportQueue())).toHaveLength(0)
     })
 
-    it('a PDF to a broker account is a 400 mismatch and stores nothing', async () => {
+    it('a PDF to a broker account is a 400 file-type mismatch and stores nothing', async () => {
       const { token, tenant } = await household()
       const brokerId = await brokerAccount(tenant, token)
 
       const response = await upload(tenant, token, brokerId, fakePdf())
 
       expect(response.status).toBe(400)
-      expect((response.body as Envelope<unknown>).message).toBe(STATEMENT_ACCOUNT_MISMATCH_MESSAGE)
+      expect(response.body).toMatchObject({
+        code: STATEMENT_FILE_TYPE_MISMATCH_CODE,
+        message: HOLDINGS_ACCOUNT_TAKES_XLSX_MESSAGE,
+      })
       expect(await statementCount(tenant.id)).toBe(0)
       expect(await keysUnder(tenant.id)).toEqual([])
     })

@@ -8,8 +8,10 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import {
+  HOLDINGS_ACCOUNT_TAKES_XLSX_MESSAGE,
   HOLDINGS_FORMATS,
-  STATEMENT_ACCOUNT_MISMATCH_MESSAGE,
+  STATEMENT_ACCOUNT_TAKES_PDF_MESSAGE,
+  STATEMENT_FILE_TYPE_MISMATCH_CODE,
   STATEMENT_NOT_RETRYABLE_CODE,
   STATEMENT_NOT_RETRYABLE_MESSAGE,
   STATEMENT_QUEUE_FAILED_DETAIL,
@@ -81,7 +83,7 @@ async function enqueueImport(tenantId: string, statementId: string, jobId: strin
  * @param bytes - The file, already checked for its `%PDF-` or zip start.
  * @param fileType - Which of the two it is.
  * @returns The statement, and whether it already existed.
- * @throws {HttpError} 404 when the actor is not a member or the household has no such live account; 403 below editor; 400 when an XLSX goes to an account that is not a holdings account, or a PDF to one that is.
+ * @throws {HttpError} 404 when the actor is not a member or the household has no such live account; 403 below editor; 400 `STATEMENT_FILE_TYPE_MISMATCH` when an XLSX goes to an account that is not a holdings account, or a PDF to one that is.
  */
 export async function uploadStatement(
   actor: Actor,
@@ -101,7 +103,11 @@ export async function uploadStatement(
       if (!account) throw notFoundError('financeAccount')
       const holdings = HOLDINGS_FORMATS.some((format) => format === account.statementFormat)
       if (holdings !== (fileType === 'xlsx')) {
-        throw new HttpError(STATEMENT_ACCOUNT_MISMATCH_MESSAGE, 400)
+        throw new HttpError(
+          holdings ? HOLDINGS_ACCOUNT_TAKES_XLSX_MESSAGE : STATEMENT_ACCOUNT_TAKES_PDF_MESSAGE,
+          400,
+          STATEMENT_FILE_TYPE_MISMATCH_CODE
+        )
       }
       const existing = await statementRepository.findBySha(tenantId, accountId, fileSha256, tx)
       if (existing) return { statement: existing, duplicate: true }

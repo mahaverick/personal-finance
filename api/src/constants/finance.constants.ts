@@ -244,6 +244,25 @@ export const NOT_A_PDF_CODE = 'NOT_A_PDF'
 export const NOT_A_PDF_MESSAGE = 'Upload a PDF statement or an XLSX holdings export'
 
 /**
+ * The 400 code for an upload of the wrong file type for its account: an XLSX
+ * holdings export to an account that takes PDF statements, or a PDF to a
+ * holdings account.
+ */
+export const STATEMENT_FILE_TYPE_MISMATCH_CODE = 'STATEMENT_FILE_TYPE_MISMATCH'
+
+/**
+ * The 400 message for a PDF uploaded to a holdings account.
+ */
+export const HOLDINGS_ACCOUNT_TAKES_XLSX_MESSAGE =
+  'This account takes Zerodha holdings exports (.xlsx), not PDF statements.'
+
+/**
+ * The 400 message for an XLSX holdings export uploaded to an account that takes PDF statements.
+ */
+export const STATEMENT_ACCOUNT_TAKES_PDF_MESSAGE =
+  'This account takes PDF statements, not holdings exports (.xlsx).'
+
+/**
  * The 409 code for a retry from a status that cannot recover.
  */
 export const STATEMENT_NOT_RETRYABLE_CODE = 'STATEMENT_NOT_RETRYABLE'

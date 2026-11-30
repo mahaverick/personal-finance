@@ -46,4 +46,6 @@ CREATE INDEX "finance_holding_snapshots_tenant_account_as_of_idx" ON "finance_ho
 CREATE UNIQUE INDEX "finance_holdings_snapshot_line_unique" ON "finance_holdings" USING btree ("snapshot_id","line_no");--> statement-breakpoint
 CREATE INDEX "finance_holdings_tenant_snapshot_idx" ON "finance_holdings" USING btree ("tenant_id","snapshot_id");--> statement-breakpoint
 ALTER TABLE "finance_accounts" ADD CONSTRAINT "finance_accounts_statement_format_check" CHECK ("finance_accounts"."statement_format" is null or "finance_accounts"."statement_format" in ('hdfc_savings', 'hdfc_credit_card', 'idfc_savings', 'axis_savings', 'icici_credit_card', 'zerodha_holdings'));--> statement-breakpoint
-ALTER TABLE "finance_statements" ADD CONSTRAINT "finance_statements_parser_format_check" CHECK ("finance_statements"."parser_format" is null or "finance_statements"."parser_format" in ('hdfc_savings', 'hdfc_credit_card', 'idfc_savings', 'axis_savings', 'icici_credit_card', 'zerodha_holdings'));
+ALTER TABLE "finance_statements" ADD CONSTRAINT "finance_statements_parser_format_check" CHECK ("finance_statements"."parser_format" is null or "finance_statements"."parser_format" in ('hdfc_savings', 'hdfc_credit_card', 'idfc_savings', 'axis_savings', 'icici_credit_card', 'zerodha_holdings'));--> statement-breakpoint
+-- Live Zerodha broker accounts made before this stage take the holdings export format.
+UPDATE "finance_accounts" SET "statement_format" = 'zerodha_holdings' WHERE "institution" = 'zerodha' AND "kind" = 'broker' AND "statement_format" IS NULL AND "deleted_at" IS NULL;
