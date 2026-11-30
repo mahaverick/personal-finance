@@ -18,8 +18,10 @@
  *   earlier bill left unpaid. Each earlier statement enters as what was paid
  *   towards it after the balance date and up to the next statement date:
  *   on its due date what was paid by then, and a late payment on its own day.
- *   The windows run from one statement date to the next, so no payment
- *   counts for two statements. The cycles after the latest due date are
+ *   Those payments are read in one window, from the balance date (or the
+ *   first statement date) to the latest statement date, and each goes to the
+ *   statement before it, so no payment counts for two statements, even one
+ *   whose two legs fall either side of a statement date. The cycles after the latest due date are
  *   estimated monthly on its day of the month, at the mean total due of the
  *   last three statements.
  * - Everyday spending: the account's spending (the shared spend rule) over
@@ -430,16 +432,25 @@ async function cardBillEvents(
     amountMinor,
   })
   // Payments after the balance date are still in the balance, so they stay outflows.
-  for (const [index, earlier] of bills.slice(0, -1).entries()) {
+  const earlier = bills.slice(0, -1)
+  const first = earlier[0]
+  const from = first && startOn < first.statement.periodEnd ? first.statement.periodEnd : startOn
+  // One window for all, so a payment with legs either side of a statement date counts once.
+  const payments =
+    first === undefined
+      ? []
+      : await paymentsTowards(tenantId, latest.statement, latest.statement.periodEnd, from)
+  for (const [index, statement] of earlier.entries()) {
     const nextPeriodEnd = (bills[index + 1] as Bill).statement.periodEnd
-    const after = startOn > earlier.statement.periodEnd ? startOn : earlier.statement.periodEnd
-    const payments = await paymentsTowards(tenantId, earlier.statement, nextPeriodEnd, after)
-    const byDueMinor = payments
-      .filter((payment) => payment.on <= earlier.dueOn)
+    const own = payments.filter(
+      (payment) => payment.on > statement.statement.periodEnd && payment.on <= nextPeriodEnd
+    )
+    const byDueMinor = own
+      .filter((payment) => payment.on <= statement.dueOn)
       .reduce((sum, payment) => sum + payment.amountMinor, 0)
-    if (byDueMinor > 0) events.push(bill(earlier.dueOn, byDueMinor))
-    for (const payment of payments) {
-      if (payment.on > earlier.dueOn && payment.amountMinor > 0) {
+    if (byDueMinor > 0) events.push(bill(statement.dueOn, byDueMinor))
+    for (const payment of own) {
+      if (payment.on > statement.dueOn && payment.amountMinor > 0) {
         events.push(bill(payment.on, payment.amountMinor))
       }
     }

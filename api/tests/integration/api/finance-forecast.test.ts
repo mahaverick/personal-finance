@@ -171,6 +171,7 @@ interface Line {
   flags?: string[]
   balanceMinor?: number | null
   categoryId?: string | null
+  transferGroupId?: string | null
 }
 
 /**
@@ -182,12 +183,13 @@ async function addLine(h: Home, line: Line): Promise<void> {
   const merchant = line.merchant ?? 'FAKESHOP'
   await sql`
     insert into finance_transactions (tenant_id, account_id, statement_id, posted_on, description, merchant,
-      amount_minor, direction, fingerprint, flags, balance_minor, category_id, category_source)
+      amount_minor, direction, fingerprint, flags, balance_minor, category_id, category_source,
+      transfer_group_id)
     values (${h.tenant.id}, ${line.accountId ?? h.savingsId}, ${line.statementId}, ${line.postedOn},
             ${merchant}, ${merchant}, ${line.amountMinor}, ${line.direction ?? 'debit'},
             ${randomUUID().replaceAll('-', '').repeat(2)}, ${line.flags ?? []}::text[],
             ${line.balanceMinor ?? null}, ${line.categoryId ?? null},
-            ${line.categoryId ? 'user' : null})`
+            ${line.categoryId ? 'user' : null}, ${line.transferGroupId ?? null})`
 }
 
 /**
@@ -833,6 +835,40 @@ describe('GET /finance/forecast', () => {
 
     const bills = account.events.filter((row) => row.kind === 'card_bill')
     expect(bills.map((row) => [row.on, row.amountMinor])).toEqual([['2027-03-16', 1_500_000]])
+  })
+
+  it('a_paired_payment_on_a_statement_date_counts_once', async () => {
+    const h = await home()
+    await setBalance(h, '2027-02-10', 10_000_000)
+    const first = await addCardStatement(h, '2027-02-01', 800_000, '2027-02-21')
+    const second = await addCardStatement(h, '2027-03-01', 900_000, '2027-03-21')
+    await addCardStatement(h, '2027-03-31', 600_000, '2027-04-20')
+    // Paid late from the savings account on the second statement date; the card posts it a day later.
+    const group = randomUUID()
+    await addLine(h, {
+      statementId: first,
+      postedOn: '2027-03-01',
+      amountMinor: 800_000,
+      merchant: 'CARD A PAYMENT',
+      flags: ['card_payment'],
+      transferGroupId: group,
+    })
+    await addLine(h, {
+      accountId: h.cardId,
+      statementId: second,
+      postedOn: '2027-03-02',
+      amountMinor: 800_000,
+      direction: 'credit',
+      flags: ['transfer'],
+      merchant: 'CREDIT CARD PAYMENT',
+      transferGroupId: group,
+    })
+
+    const account = savingsOf(await getForecast(h.tenant.id, TODAY, 90), h)
+
+    const bills = account.events.filter((row) => row.kind === 'card_bill')
+    // The 800,000 once, plus the latest bill.
+    expect(bills.reduce((sum, row) => sum + row.amountMinor, 0)).toBe(800_000 + 600_000)
   })
 
   it('card_bill_due_on_the_balance_date_is_day_0', async () => {
