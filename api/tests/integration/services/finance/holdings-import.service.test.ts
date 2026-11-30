@@ -132,7 +132,7 @@ async function addUpload(
 
 /**
  * One synthetic holding row.
- * @param lineNo - Its sheet row.
+ * @param lineNo - Its line number in the snapshot (one numbering across both asset classes).
  * @param assetClass - Its asset class.
  * @returns The row.
  */
