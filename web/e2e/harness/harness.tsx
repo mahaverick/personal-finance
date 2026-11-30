@@ -53,6 +53,8 @@ import {
   FINANCE_ACCOUNTS,
   FINANCE_BUDGETS,
   FINANCE_CATEGORIES,
+  FINANCE_EXPECTED_ITEMS,
+  FINANCE_FORECAST,
   FINANCE_MEMBERS,
   FINANCE_HOLDINGS_EMPTY,
   FINANCE_SPEND_TARGETS,
@@ -1374,6 +1376,12 @@ const worker = setupWorker(
   ),
   http.get('/api/v1/tenants/:slug/finance/spend-targets', () =>
     ok(FINANCE_SPEND_TARGETS, 'Spend targets retrieved.')
+  ),
+  http.get('/api/v1/tenants/:slug/finance/forecast', () =>
+    ok(FINANCE_FORECAST, 'Forecast retrieved.')
+  ),
+  http.get('/api/v1/tenants/:slug/finance/expected-items', () =>
+    ok({ items: FINANCE_EXPECTED_ITEMS }, 'Expected items retrieved.')
   ),
   http.get('/api/v1/tenants/:slug/finance/holdings', () =>
     ok(FINANCE_HOLDINGS_EMPTY, 'Holdings retrieved.')

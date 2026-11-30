@@ -160,3 +160,14 @@ export const budgetsSearchSchema = z.object({
     .optional()
     .catch(undefined),
 })
+
+/**
+ * The route search of the Planning page: `everyday=0` leaves everyday spending
+ * out of the chart; anything else, or nothing, keeps it in.
+ */
+export const planningSearchSchema = z.object({
+  everyday: z
+    .preprocess((value) => (value === undefined ? undefined : Number(value)), z.literal(0))
+    .optional()
+    .catch(undefined),
+})

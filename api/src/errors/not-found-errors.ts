@@ -140,6 +140,11 @@ export const NOT_FOUND = {
     message:
       "This household has no spend target with that ID. Refresh the page to see the household's targets.",
   },
+  financeExpectedItem: {
+    code: 'finance_expected_item_not_found',
+    message:
+      "This household has no expected item with that ID. Refresh the page to see the household's expected items.",
+  },
   financeStatement: {
     code: 'finance_statement_not_found',
     message:

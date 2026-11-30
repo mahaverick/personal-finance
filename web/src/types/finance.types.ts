@@ -316,3 +316,121 @@ export interface SpendTargetRecord {
   createdAt: string
   updatedAt: string
 }
+
+/** When an expected item happens. `every_n_months` counts from the month of the item's `startsOn`. */
+export type ExpectedItemSchedule =
+  | { kind: 'monthly'; day: number }
+  | { kind: 'every_n_months'; n: number; day: number }
+  | { kind: 'yearly'; month: number; day: number }
+  | { kind: 'once'; on: string }
+
+/** Which way an expected item moves money. */
+export type ExpectedItemDirection = 'outflow' | 'inflow'
+
+/** Whether a person has confirmed an item, or it is only a suggestion or was dismissed. */
+export type ExpectedItemStatus = 'suggested' | 'confirmed' | 'dismissed'
+
+/** One row of `GET /finance/expected-items`. */
+export interface ExpectedItem {
+  id: string
+  accountId: string
+  accountName: string
+  name: string
+  direction: ExpectedItemDirection
+  amountMinor: number
+  schedule: ExpectedItemSchedule
+  startsOn: string
+  endsOn: string | null
+  categoryId: string | null
+  categoryName: string | null
+  matchMerchant: string | null
+  source: 'user' | 'detected'
+  status: ExpectedItemStatus
+  /** The first occurrence from today on; null when there is none. */
+  nextOn: string | null
+}
+
+/** `GET /finance/expected-items`. */
+export interface ExpectedItemsView {
+  items: ExpectedItem[]
+}
+
+/** What an expected item create or update returns. */
+export interface ExpectedItemRecord {
+  id: string
+  accountId: string
+  name: string
+  direction: ExpectedItemDirection
+  amountMinor: number
+  schedule: ExpectedItemSchedule
+  startsOn: string
+  endsOn: string | null
+  categoryId: string | null
+  matchMerchant: string | null
+  source: 'user' | 'detected'
+  status: ExpectedItemStatus
+  createdAt: string
+  updatedAt: string
+}
+
+/** One dated movement in a forecast. A card bill estimate is a guess, not a statement. */
+export interface ForecastEvent {
+  on: string
+  kind: 'expected' | 'card_bill' | 'card_bill_estimate'
+  name: string
+  itemId: string | null
+  cardAccountId: string | null
+  direction: ExpectedItemDirection
+  amountMinor: number
+  /** The balance right after the event, before that day's everyday spending. */
+  balanceAfterMinor: number
+}
+
+/** A forecast warning; `amountMinor` is the balance then, below zero. */
+export interface ForecastWarning {
+  kind: 'below_zero' | 'card_bill_not_covered'
+  on: string
+  amountMinor: number
+  cardAccountId: string | null
+}
+
+/** One day of a forecast series. */
+export interface ForecastDay {
+  on: string
+  balanceMinor: number
+  balanceWithoutEverydayMinor: number
+}
+
+/** One savings account's forecast. */
+export interface AccountForecast {
+  accountId: string
+  name: string
+  startBalanceMinor: number
+  /** The day of the balance: the account's last statement. */
+  startOn: string
+  lowestMinor: number
+  lowestOn: string
+  endMinor: number
+  everydayDailyMinor: number
+  /** How many of the three months before the balance date's month hold any line (0 to 3); the average divides by it. */
+  everydayMonths: number
+  days: ForecastDay[]
+  events: ForecastEvent[]
+  warnings: ForecastWarning[]
+}
+
+/** A card whose bill cannot be forecast, and why: no usable paying account, or no statement with a due date and total due. */
+export interface UnlinkedCard {
+  accountId: string
+  name: string
+  reason: 'no_paying_account' | 'paying_account_not_savings' | 'no_bill_data'
+}
+
+/** `GET /finance/forecast`. */
+export interface Forecast {
+  today: string
+  accounts: AccountForecast[]
+  unlinkedCards: UnlinkedCard[]
+  /** Savings accounts with no balance yet; they have no forecast. */
+  stale: { accountId: string; name: string; startOn: null }[]
+}

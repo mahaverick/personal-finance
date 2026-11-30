@@ -19,11 +19,13 @@ export const financeKeys = {
   holdings: (slug: string) => ['tenants', slug, 'finance', 'holdings'] as const,
   budgets: (slug: string) => ['tenants', slug, 'finance', 'budgets'] as const,
   spendTargets: (slug: string) => ['tenants', slug, 'finance', 'spend-targets'] as const,
+  forecast: (slug: string) => ['tenants', slug, 'finance', 'forecast'] as const,
+  expectedItems: (slug: string) => ['tenants', slug, 'finance', 'expected-items'] as const,
   summary: (slug: string) => ['tenants', slug, 'finance', 'summary'] as const,
   settings: (slug: string) => ['tenants', slug, 'finance', 'settings'] as const,
 }
 
-/** The finance resources a statement import changes: the statements, the lines read from them, the totals, the holdings, and the budgets and targets measured on those lines. */
+/** The finance resources a statement import changes: the statements, the lines read from them, the totals, the holdings, the budgets and targets measured on those lines, and the forecast and the expected items it is built from. */
 const STATEMENT_DEPENDENTS: readonly unknown[] = [
   'statements',
   'transactions',
@@ -31,10 +33,12 @@ const STATEMENT_DEPENDENTS: readonly unknown[] = [
   'holdings',
   'budgets',
   'spend-targets',
+  'forecast',
+  'expected-items',
 ]
 
 /**
- * Marks every cached statement, transaction, summary, holdings, budget and spend target query of every household stale. The stream's
+ * Marks every cached statement, transaction, summary, holdings, budget, spend target, forecast and expected item query of every household stale. The stream's
  * frame names no household, and a refetch of a query nobody has open costs nothing.
  * @param queryClient - The app's query client.
  */

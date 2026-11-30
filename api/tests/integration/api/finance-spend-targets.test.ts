@@ -363,12 +363,16 @@ describe('finance spend targets', () => {
       .set('Authorization', `Bearer ${h.token}`)
       .send({ endsOn: '2025-12-01' })
     const badDate = await createTarget(h, { startsOn: '2026-02-30' })
+    const impossible = await createTarget(h, { startsOn: '2027-13-45' })
+    const notADate = await createTarget(h, { endsOn: 'tomorrow' })
     const longName = await createTarget(h, { name: 'x'.repeat(81) })
 
     expect(equal.status).toBe(400)
     expect(reversed.status).toBe(400)
     expect(patched.status).toBe(400)
     expect(badDate.status).toBe(400)
+    expect(impossible.status).toBe(400)
+    expect(notADate.status).toBe(400)
     expect(longName.status).toBe(400)
   })
 

@@ -31,7 +31,8 @@
  * was read. The four budget and spend-target types go to every member when a
  * budget reaches its warning percentage or its amount in a month, a spend
  * target falls behind pace, or it is reached; the warning and the reached
- * notice are in-app only. Every type
+ * notice are in-app only. The forecast type goes to every member when an
+ * account's forecast goes below zero within 30 days. Every type
  * starts with both channels on: a user's preference row only turns one off.
  */
 export const NOTIFICATION_TYPES = [
@@ -55,6 +56,7 @@ export const NOTIFICATION_TYPES = [
   'finance_budget_exceeded',
   'finance_spend_target_behind',
   'finance_spend_target_reached',
+  'finance_forecast_shortfall',
 ] as const
 
 /**

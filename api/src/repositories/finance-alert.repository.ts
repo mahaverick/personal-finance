@@ -5,7 +5,7 @@
  * tenant, except the two that find which households the daily run visits,
  * which return tenant ids and nothing else.
  */
-import { and, asc, eq, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, isNull, sql, type SQL } from 'drizzle-orm'
 import { CARD_ISSUER_MARKERS } from '@/constants/finance-transfer.constants'
 import type { FinanceInstitution } from '@/constants/finance.constants'
 import {
@@ -42,6 +42,92 @@ export interface KnownBalance {
    * The day the balance was read on, `YYYY-MM-DD`.
    */
   asOf: string
+}
+
+/**
+ * The payments towards a card's bill posted after one day and up to another,
+ * one row per payment (its day and paise), as `sumBillPayments` describes.
+ * @param tenantId - The household.
+ * @param card - The card account, its last four digits and its issuer.
+ * @param card.id - The card account.
+ * @param card.mask - Its last four digits.
+ * @param card.institution - The bank that issued it.
+ * @param payingAccountId - The live account the card is paid from, or null for none.
+ * @param after - A payment on or before this day is not counted.
+ * @param through - The last day counted.
+ * @returns The query, with columns `posted_on` and `amount_minor`.
+ */
+function billPaymentLines(
+  tenantId: string,
+  card: { id: string; mask: string; institution: FinanceInstitution },
+  payingAccountId: string | null,
+  after: string,
+  through: string
+): SQL {
+  const markers = sql.join(
+    CARD_ISSUER_MARKERS[card.institution].map((marker) => sql`${`%${marker}%`}`),
+    sql`, `
+  )
+  return sql`
+      select c.posted_on, c.amount_minor
+      from finance_transactions c
+      where c.tenant_id = ${tenantId}
+        and c.account_id = ${card.id}
+        and c.direction = 'credit'
+        and 'transfer' = any(c.flags)
+        and c.posted_on > ${after}::date and c.posted_on <= ${through}::date
+      union all
+      select d.posted_on, d.amount_minor
+      from finance_transactions d
+      where d.tenant_id = ${tenantId}
+        and d.account_id = ${payingAccountId}
+        and d.direction = 'debit'
+        and 'card_payment' = any(d.flags)
+        and d.posted_on > ${after}::date and d.posted_on <= ${through}::date
+        and case
+          when exists (
+            select 1
+            from finance_transactions o
+            join finance_accounts oa on oa.tenant_id = o.tenant_id and oa.id = o.account_id
+            where o.tenant_id = ${tenantId}
+              and o.transfer_group_id = d.transfer_group_id
+              and o.id <> d.id
+              and o.direction = 'credit'
+              and oa.kind = 'credit_card'
+          ) then not exists (
+            select 1
+            from finance_transactions o
+            join finance_accounts oa on oa.tenant_id = o.tenant_id and oa.id = o.account_id
+            where o.tenant_id = ${tenantId}
+              and o.transfer_group_id = d.transfer_group_id
+              and o.id <> d.id
+              and o.direction = 'credit'
+              and oa.kind = 'credit_card'
+              and (
+                oa.id <> ${card.id}
+                or (o.posted_on > ${after}::date and o.posted_on <= ${through}::date)
+              )
+          )
+          when d.description ~ ('(^|[^0-9])' || ${card.mask} || '([^0-9]|$)')
+            or d.merchant ~ ('(^|[^0-9])' || ${card.mask} || '([^0-9]|$)')
+            then true
+          when exists (
+            select 1 from finance_accounts n
+            where n.tenant_id = ${tenantId} and n.kind = 'credit_card'
+              and n.id <> ${card.id}
+              and (
+                d.description ~ ('(^|[^0-9])' || n.number_mask || '([^0-9]|$)')
+                or d.merchant ~ ('(^|[^0-9])' || n.number_mask || '([^0-9]|$)')
+              )
+          ) then false
+          when replace(d.merchant, ' ', '') like any (array[${markers}]::text[]) then (
+            select count(*) from finance_accounts f
+            where f.tenant_id = ${tenantId} and f.kind = 'credit_card' and f.deleted_at is null
+              and f.institution = ${card.institution}
+              and f.pays_from_account_id = ${payingAccountId}
+          ) = 1
+          else false
+        end`
 }
 
 /**
@@ -165,6 +251,37 @@ export class FinanceAlertRepository {
   }
 
   /**
+   * Whether the household has a live savings account.
+   * @param tenantId - The household.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns True when it has one.
+   */
+  async hasLiveSavings(tenantId: string, executor: DbExecutor = db): Promise<boolean> {
+    const rows = await executor.execute(sql`
+      select 1 from finance_accounts
+      where tenant_id = ${tenantId} and kind = 'savings' and deleted_at is null limit 1`)
+    return rows.length > 0
+  }
+
+  /**
+   * The households the forecast alert visits: every live one with a live
+   * savings account, or a forecast alert still to send.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns The tenant ids.
+   */
+  async listTenantIdsWithSavings(executor: DbExecutor = db): Promise<string[]> {
+    const rows = await executor.execute<{ tenantId: string }>(sql`
+      select a.tenant_id as "tenantId" from finance_accounts a
+      join tenants t on t.id = a.tenant_id and t.deleted_at is null
+      where a.kind = 'savings' and a.deleted_at is null
+      union
+      select f.tenant_id as "tenantId" from finance_alerts f
+      join tenants t on t.id = f.tenant_id and t.deleted_at is null
+      where f.notified_at is null and f.kind = 'forecast_shortfall'`)
+    return rows.map((row) => row.tenantId)
+  }
+
+  /**
    * The household's stored card statements of live cards that have a period
    * and a summary, with each card's name and the live account it is paid
    * from (null when unset or removed), oldest period first.
@@ -230,76 +347,41 @@ export class FinanceAlertRepository {
     through: string,
     executor: DbExecutor = db
   ): Promise<number> {
-    const markers = sql.join(
-      CARD_ISSUER_MARKERS[card.institution].map((marker) => sql`${`%${marker}%`}`),
-      sql`, `
-    )
     const [row] = await executor.execute<{ total: string }>(sql`
-      select (
-        coalesce((
-          select sum(c.amount_minor)
-          from finance_transactions c
-          where c.tenant_id = ${tenantId}
-            and c.account_id = ${card.id}
-            and c.direction = 'credit'
-            and 'transfer' = any(c.flags)
-            and c.posted_on > ${after}::date and c.posted_on <= ${through}::date
-        ), 0)
-        + coalesce((
-          select sum(d.amount_minor)
-          from finance_transactions d
-          where d.tenant_id = ${tenantId}
-            and d.account_id = ${payingAccountId}
-            and d.direction = 'debit'
-            and 'card_payment' = any(d.flags)
-            and d.posted_on > ${after}::date and d.posted_on <= ${through}::date
-            and case
-              when exists (
-                select 1
-                from finance_transactions o
-                join finance_accounts oa on oa.tenant_id = o.tenant_id and oa.id = o.account_id
-                where o.tenant_id = ${tenantId}
-                  and o.transfer_group_id = d.transfer_group_id
-                  and o.id <> d.id
-                  and o.direction = 'credit'
-                  and oa.kind = 'credit_card'
-              ) then not exists (
-                select 1
-                from finance_transactions o
-                join finance_accounts oa on oa.tenant_id = o.tenant_id and oa.id = o.account_id
-                where o.tenant_id = ${tenantId}
-                  and o.transfer_group_id = d.transfer_group_id
-                  and o.id <> d.id
-                  and o.direction = 'credit'
-                  and oa.kind = 'credit_card'
-                  and (
-                    oa.id <> ${card.id}
-                    or (o.posted_on > ${after}::date and o.posted_on <= ${through}::date)
-                  )
-              )
-              when d.description ~ ('(^|[^0-9])' || ${card.mask} || '([^0-9]|$)')
-                or d.merchant ~ ('(^|[^0-9])' || ${card.mask} || '([^0-9]|$)')
-                then true
-              when exists (
-                select 1 from finance_accounts n
-                where n.tenant_id = ${tenantId} and n.kind = 'credit_card'
-                  and n.id <> ${card.id}
-                  and (
-                    d.description ~ ('(^|[^0-9])' || n.number_mask || '([^0-9]|$)')
-                    or d.merchant ~ ('(^|[^0-9])' || n.number_mask || '([^0-9]|$)')
-                  )
-              ) then false
-              when replace(d.merchant, ' ', '') like any (array[${markers}]::text[]) then (
-                select count(*) from finance_accounts f
-                where f.tenant_id = ${tenantId} and f.kind = 'credit_card' and f.deleted_at is null
-                  and f.institution = ${card.institution}
-                  and f.pays_from_account_id = ${payingAccountId}
-              ) = 1
-              else false
-            end
-        ), 0)
-      )::text as total`)
+      select coalesce(sum(p.amount_minor), 0)::text as total
+      from (${billPaymentLines(tenantId, card, payingAccountId, after, through)}) p`)
     return Number(row?.total ?? '0')
+  }
+
+  /**
+   * The same payments as `sumBillPayments`, summed per day they were posted
+   * on; the window decides which side of a paired payment counts, so the days
+   * add up to the window's total.
+   * @param tenantId - The household.
+   * @param card - The card account, its last four digits and its issuer.
+   * @param card.id - The card account.
+   * @param card.mask - Its last four digits.
+   * @param card.institution - The bank that issued it.
+   * @param payingAccountId - The live account the card is paid from, or null for none.
+   * @param after - A payment on or before this day is not counted.
+   * @param through - The last day counted, `YYYY-MM-DD`.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns Each day with a payment and its paise, oldest first.
+   */
+  async listBillPayments(
+    tenantId: string,
+    card: { id: string; mask: string; institution: FinanceInstitution },
+    payingAccountId: string | null,
+    after: string,
+    through: string,
+    executor: DbExecutor = db
+  ): Promise<{ on: string; amountMinor: number }[]> {
+    const rows = await executor.execute<{ on: string; amountMinor: string }>(sql`
+      select p.posted_on::text as "on", sum(p.amount_minor)::text as "amountMinor"
+      from (${billPaymentLines(tenantId, card, payingAccountId, after, through)}) p
+      group by p.posted_on
+      order by p.posted_on`)
+    return rows.map((row) => ({ on: row.on, amountMinor: Number(row.amountMinor) }))
   }
 
   /**

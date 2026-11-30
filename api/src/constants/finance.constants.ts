@@ -603,11 +603,28 @@ export const FINANCE_BUDGET_ALERT_KINDS = [
 ] as const
 
 /**
+ * The forecast alert: a savings account's forecast, with everyday spending,
+ * goes below zero within the next 30 days.
+ */
+export const FINANCE_FORECAST_ALERT_KINDS = ['forecast_shortfall'] as const
+
+/**
+ * How many days past today the shortfall alert looks.
+ */
+export const FORECAST_ALERT_DAYS = 30
+
+/**
+ * The oldest balance date, in days before today, the shortfall alert trusts.
+ */
+export const FORECAST_ALERT_MAX_BALANCE_AGE_DAYS = 60
+
+/**
  * Every alert kind a `finance_alerts` row may carry.
  */
 export const FINANCE_ALERT_KINDS = [
   ...FINANCE_CARD_ALERT_KINDS,
   ...FINANCE_BUDGET_ALERT_KINDS,
+  ...FINANCE_FORECAST_ALERT_KINDS,
 ] as const
 
 /**
@@ -619,6 +636,11 @@ export type FinanceCardAlertKind = (typeof FINANCE_CARD_ALERT_KINDS)[number]
  * One of `FINANCE_BUDGET_ALERT_KINDS`.
  */
 export type FinanceBudgetAlertKind = (typeof FINANCE_BUDGET_ALERT_KINDS)[number]
+
+/**
+ * One of `FINANCE_FORECAST_ALERT_KINDS`.
+ */
+export type FinanceForecastAlertKind = (typeof FINANCE_FORECAST_ALERT_KINDS)[number]
 
 /**
  * One of `FINANCE_ALERT_KINDS`.
@@ -723,3 +745,110 @@ export const SPEND_TARGET_NAME_MAX_LENGTH = 80
  * Shown after a spend target is saved.
  */
 export const SPEND_TARGET_SAVED_MESSAGE = 'Spend target saved.'
+
+/**
+ * Which way an expected item moves money on its account.
+ */
+export const EXPECTED_ITEM_DIRECTIONS = ['outflow', 'inflow'] as const
+
+/**
+ * One of `EXPECTED_ITEM_DIRECTIONS`.
+ */
+export type ExpectedItemDirection = (typeof EXPECTED_ITEM_DIRECTIONS)[number]
+
+/**
+ * Where an expected item came from: a person added it, or detection suggested it.
+ */
+export const EXPECTED_ITEM_SOURCES = ['user', 'detected'] as const
+
+/**
+ * One of `EXPECTED_ITEM_SOURCES`.
+ */
+export type ExpectedItemSource = (typeof EXPECTED_ITEM_SOURCES)[number]
+
+/**
+ * Whether a person has confirmed an expected item. Only confirmed items count
+ * in the forecast.
+ */
+export const EXPECTED_ITEM_STATUSES = ['suggested', 'confirmed', 'dismissed'] as const
+
+/**
+ * One of `EXPECTED_ITEM_STATUSES`.
+ */
+export type ExpectedItemStatus = (typeof EXPECTED_ITEM_STATUSES)[number]
+
+/**
+ * The statuses the expected items list shows when none is asked for.
+ */
+export const EXPECTED_ITEM_DEFAULT_STATUSES: readonly ExpectedItemStatus[] = [
+  'suggested',
+  'confirmed',
+]
+
+/**
+ * The longest an expected item's name may be.
+ */
+export const EXPECTED_ITEM_NAME_MAX_LENGTH = 80
+
+/**
+ * The longest merchant text an expected item matches lines by.
+ */
+export const EXPECTED_ITEM_MERCHANT_MAX_LENGTH = 120
+
+/**
+ * Shown when an expected item's account is not a live savings account of the household.
+ */
+export const EXPECTED_ITEM_ACCOUNT_INVALID_MESSAGE = 'Choose a savings account from this household.'
+
+/**
+ * Shown when an expected item's category is not the household's.
+ */
+export const EXPECTED_ITEM_CATEGORY_INVALID_MESSAGE = 'Choose a category from this household.'
+
+/**
+ * Shown when an expected item ends before it starts.
+ */
+export const EXPECTED_ITEM_PERIOD_INVALID_MESSAGE = 'endsOn must not be before startsOn.'
+
+/**
+ * Shown after an expected item is saved.
+ */
+export const EXPECTED_ITEM_SAVED_MESSAGE = 'Expected item saved.'
+
+/**
+ * Shown when a one-off expected item's day is outside the item's start and end days.
+ */
+export const EXPECTED_ITEM_ONCE_OUTSIDE_MESSAGE =
+  "A one-off date must fall within the item's start and end dates."
+
+/**
+ * The fewest, most and default days the forecast runs past today.
+ */
+export const FORECAST_DAYS = { min: 30, max: 180, default: 90 } as const
+
+/**
+ * How many days either side of an expected item's day a line may post and
+ * still be that occurrence.
+ */
+export const FORECAST_MATCH_DAYS = 5
+
+/**
+ * How far, in percent of the item's amount, a line's amount may differ and
+ * still be an occurrence of an item that names no merchant.
+ */
+export const FORECAST_MATCH_AMOUNT_PCT = 10
+
+/**
+ * The full months before the balance date that everyday spending averages.
+ */
+export const FORECAST_EVERYDAY_MONTHS = 3
+
+/**
+ * The average days in a month, which spreads a monthly amount over days.
+ */
+export const FORECAST_DAYS_PER_MONTH = 30.44
+
+/**
+ * How many recent card bills an estimated bill averages.
+ */
+export const FORECAST_CARD_BILL_HISTORY = 3

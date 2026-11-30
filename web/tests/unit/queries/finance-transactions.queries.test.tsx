@@ -26,6 +26,8 @@ describe('useUpdateTransaction', () => {
     client.setQueryData([...financeKeys.summary('acme'), '2026-11-01', '2026-11-30'], 1)
     client.setQueryData([...financeKeys.budgets('acme'), '2026-11'], 1)
     client.setQueryData(financeKeys.spendTargets('acme'), 1)
+    client.setQueryData([...financeKeys.forecast('acme'), 90], 1)
+    client.setQueryData(financeKeys.expectedItems('acme'), 1)
     client.setQueryData(financeKeys.accounts('acme'), 1)
     const { result } = renderHook(() => useUpdateTransaction('acme'), { wrapper })
 
@@ -37,6 +39,8 @@ describe('useUpdateTransaction', () => {
     expect(stale([...financeKeys.summary('acme'), '2026-11-01', '2026-11-30'])).toBe(true)
     expect(stale([...financeKeys.budgets('acme'), '2026-11'])).toBe(true)
     expect(stale(financeKeys.spendTargets('acme'))).toBe(true)
+    expect(stale([...financeKeys.forecast('acme'), 90])).toBe(true)
+    expect(stale(financeKeys.expectedItems('acme'))).toBe(true)
     expect(stale(financeKeys.accounts('acme'))).toBe(false)
   })
 })

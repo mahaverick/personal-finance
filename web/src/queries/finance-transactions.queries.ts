@@ -57,7 +57,7 @@ export function useFinanceCategories(slug: string) {
 
 /**
  * Edits one transaction. A new rule also recategorises other lines, so the
- * transactions, the summary, the budgets and the spend targets are stale
+ * transactions, the summary, the budgets, the spend targets and the forecast are stale
  * afterwards, settled or not.
  * @param slug - The household.
  */
@@ -78,6 +78,9 @@ export function useUpdateTransaction(slug: string) {
         // A re-categorised or re-assigned line moves budget and target spend.
         queryClient.invalidateQueries({ queryKey: financeKeys.budgets(slug) }),
         queryClient.invalidateQueries({ queryKey: financeKeys.spendTargets(slug) }),
+        // A re-categorised line moves what the forecast counts as everyday spending.
+        queryClient.invalidateQueries({ queryKey: financeKeys.forecast(slug) }),
+        queryClient.invalidateQueries({ queryKey: financeKeys.expectedItems(slug) }),
       ]),
   })
 }
