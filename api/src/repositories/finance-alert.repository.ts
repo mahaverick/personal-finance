@@ -130,6 +130,19 @@ export class FinanceAlertRepository {
   }
 
   /**
+   * When each of the household's live budgets was created.
+   * @param tenantId - The household.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns The creation instants by budget id.
+   */
+  async budgetCreatedAt(tenantId: string, executor: DbExecutor = db): Promise<Map<string, Date>> {
+    const rows = await executor.execute<{ id: string; createdAt: Date }>(sql`
+      select id, created_at as "createdAt" from finance_budgets
+      where tenant_id = ${tenantId} and deleted_at is null`)
+    return new Map(rows.map((row) => [row.id, new Date(row.createdAt)]))
+  }
+
+  /**
    * The households the budget alerts visit: every live one with a live
    * budget or spend target.
    * @param executor - Where to run the query. Defaults to the pool.

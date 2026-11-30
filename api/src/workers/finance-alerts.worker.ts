@@ -41,6 +41,7 @@ async function processFinanceAlertsJob(job: Job): Promise<void> {
   } catch (error) {
     failures.push(error)
   }
+  for (const error of failures) logger.error('A finance alerts run failed', { error })
   if (failures.length > 0) throw failures[0]
 }
 

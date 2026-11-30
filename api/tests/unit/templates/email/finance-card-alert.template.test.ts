@@ -108,6 +108,17 @@ describe('cardAlertCopy', () => {
 })
 
 describe('renderFinanceCardAlertTemplate', () => {
+  it('closes with the statement line unless a closing line is given', () => {
+    const base = { firstName: 'Ada', title: 'T', lead: 'L', nextStep: 'N', appName: 'Acme' }
+    expect(renderFinanceCardAlertTemplate(base).text).toContain('Open Acme to see the statement.')
+    const rendered = renderFinanceCardAlertTemplate({
+      ...base,
+      closing: 'Open Acme to see your budgets.',
+    })
+    expect(rendered.text).toContain('Open Acme to see your budgets.')
+    expect(rendered.text).not.toContain('see the statement')
+  })
+
   it('renders the exact subject and text, and escapes the HTML part only', () => {
     const rendered = renderFinanceCardAlertTemplate({
       firstName: 'Ada',

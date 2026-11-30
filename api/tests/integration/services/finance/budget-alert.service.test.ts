@@ -20,6 +20,10 @@ import { sql } from '@/services/database.service'
 import { evaluateBudgetAlerts, runBudgetAlerts } from '@/services/finance/budget-alert.service'
 import { reconcileQuietly } from '@/services/finance/finance-reconcile.service'
 import { closeQueue, getEmailQueue, getNotificationQueue } from '@/services/queue.service'
+import {
+  renderFinanceCardAlertTemplate,
+  type FinanceCardAlertVariables,
+} from '@/templates/email/finance-card-alert.template'
 import { truncateAuditLogs } from '../../../helpers/audit-log'
 import { createTrackedUser, deleteTrackedUsers } from '../../../helpers/platform-users'
 import { queuedJobs } from '../../../helpers/queue-jobs'
@@ -153,16 +157,17 @@ async function addLine(
  * @param options - The person and warning percentage.
  * @param options.memberId - The person the budget limits.
  * @param options.warnPct - The warning percentage.
+ * @param options.createdAt - When it was created; the start of 2026 by default.
  * @returns The budget's id.
  */
 async function addBudget(
   h: Home,
   amountMinor: number,
-  options: { memberId?: string; warnPct?: number } = {}
+  options: { memberId?: string; warnPct?: number; createdAt?: string } = {}
 ): Promise<string> {
   const [row] = await sql<{ id: string }[]>`
-    insert into finance_budgets (tenant_id, category_id, member_id, amount_minor, warn_pct)
-    values (${h.tenant.id}, ${h.categoryId}, ${options.memberId ?? null}, ${amountMinor}, ${options.warnPct ?? 80})
+    insert into finance_budgets (tenant_id, category_id, member_id, amount_minor, warn_pct, created_at)
+    values (${h.tenant.id}, ${h.categoryId}, ${options.memberId ?? null}, ${amountMinor}, ${options.warnPct ?? 80}, ${options.createdAt ?? '2026-01-01T00:00:00+05:30'})
     returning id`
   return row?.id ?? ''
 }
@@ -301,8 +306,27 @@ describe('budget alerts', () => {
     ])
     const over = await noticesOfType(h, 'finance_budget_exceeded')
     expect(over).toHaveLength(2)
-    expect(over[0]?.body).toContain('over budget by ₹0')
+    expect(over[0]?.body).toContain('Food delivery: has reached its budget.')
     expect(over[0]?.email).toMatchObject({ templateKey: 'finance_card_alert' })
+  })
+
+  it('emails_close_with_the_budgets_line_and_card_emails_do_not', async () => {
+    const h = await home()
+    await addBudget(h, 1_000_000)
+    await addLine(h, 1_200_000, '2026-11-05')
+    await addTarget(h, 1_200_000, '2026-04-01', '2027-03-31')
+
+    await evaluateBudgetAlerts(h.tenant.id, NOW)
+
+    for (const type of ['finance_budget_exceeded', 'finance_spend_target_behind']) {
+      const notices = await noticesOfType(h, type)
+      expect(notices).toHaveLength(2)
+      const variables = notices[0]?.email?.variables as unknown as FinanceCardAlertVariables
+      const rendered = renderFinanceCardAlertTemplate(variables)
+      expect(rendered.text).not.toContain('see the statement')
+      expect(rendered.text).toContain('to see your budgets.')
+      expect(rendered.html).toContain('to see your budgets.')
+    }
   })
 
   it('dedupes_per_month', async () => {
@@ -348,6 +372,19 @@ describe('budget alerts', () => {
     expect(await firstBody(h)).toContain('October 2026')
   })
 
+  it('budget_created_after_the_month_ended_skips_it', async () => {
+    const h = await home()
+    await addBudget(h, 1_000_000, { createdAt: '2026-11-02T10:00:00+05:30' })
+    await addLine(h, 1_100_000, '2026-10-28')
+
+    await evaluateBudgetAlerts(h.tenant.id, NOW)
+    expect(await alertsOf(h)).toEqual([])
+
+    await sql`update finance_budgets set created_at = '2026-10-31T23:30:00+05:30' where tenant_id = ${h.tenant.id}`
+    await evaluateBudgetAlerts(h.tenant.id, NOW)
+    expect(await kindsOf(h)).toEqual(['budget_exceeded'])
+  })
+
   it('older_months_never_alert', async () => {
     const h = await home()
     await addBudget(h, 1_000_000)
@@ -361,7 +398,6 @@ describe('budget alerts', () => {
   it('names_the_person_of_a_personal_budget', async () => {
     const h = await home()
     await addBudget(h, 1_000_000, { memberId: h.memberId })
-    await sql`update finance_transactions set member_id = member_id`
     const id = await addLine(h, 900_000, '2026-11-05')
     await sql`update finance_transactions set member_id = ${h.memberId} where id = ${id}`
 

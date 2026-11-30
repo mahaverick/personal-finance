@@ -104,6 +104,13 @@ export function budgetAlertCopy(facts: BudgetAlertFacts): BudgetAlertCopy {
           nextStep: 'Open the Budgets page to see where it went.',
         }
       }
+      if (facts.spentMinor === facts.amountMinor) {
+        return {
+          title: 'Budget reached',
+          lead: `${who}: has reached its budget. ${spent}`,
+          nextStep: 'Open the Budgets page to see where it went.',
+        }
+      }
       return {
         title: 'Over budget',
         lead: `${who}: over budget by ${rupees(facts.spentMinor - facts.amountMinor)}. ${spent}`,

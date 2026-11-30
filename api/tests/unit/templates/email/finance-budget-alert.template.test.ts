@@ -39,6 +39,21 @@ describe('budgetAlertCopy', () => {
     )
   })
 
+  it('says a budget reached, not exceeded, when spending equals it', () => {
+    const copy = budgetAlertCopy({
+      kind: 'budget_exceeded',
+      categoryName: 'Food delivery',
+      memberName: null,
+      amountMinor: 600_000,
+      spentMinor: 600_000,
+      month: '2026-11',
+    })
+    expect(copy.title).toBe('Budget reached')
+    expect(copy.lead).toBe(
+      'Food delivery: has reached its budget. ₹6,000 of ₹6,000 spent in November 2026 (100%).'
+    )
+  })
+
   it('states the pace a target that is behind still needs', () => {
     const copy = budgetAlertCopy({
       kind: 'spend_target_behind',

@@ -87,15 +87,22 @@ function previousMonth(month: string): string {
  * @param tenantId - The household.
  * @param month - `YYYY-MM`.
  * @param keys - The household's dedupe keys.
+ * @param createdAt - When each budget was created.
  * @returns The alerts.
  */
 async function decideBudgets(
   tenantId: string,
   month: string,
-  keys: ReadonlySet<string>
+  keys: ReadonlySet<string>,
+  createdAt: ReadonlyMap<string, Date>
 ): Promise<Candidate[]> {
   const candidates: Candidate[] = []
+  const [year, number] = month.split('-').map(Number) as [number, number]
+  const lastDay = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10)
   for (const budget of await budgetProgress(tenantId, month)) {
+    // A budget made after the month ended never alerts about it.
+    const created = createdAt.get(budget.id)
+    if (created !== undefined && isoDayInZone(created, FINANCE_ALERT_TIME_ZONE) > lastDay) continue
     const warnKey = `budget-warn:${budget.id}:${month}`
     const overKey = `budget-over:${budget.id}:${month}`
     const facts = {
@@ -217,9 +224,10 @@ export async function evaluateBudgetAlerts(
   const today = isoDayInZone(now, FINANCE_ALERT_TIME_ZONE)
   const month = today.slice(0, 7)
   const keys = await alertRepository.listKeys(tenantId)
+  const createdAt = await alertRepository.budgetCreatedAt(tenantId)
   const candidates = [
-    ...(await decideBudgets(tenantId, month, keys)),
-    ...(await decideBudgets(tenantId, previousMonth(month), keys)),
+    ...(await decideBudgets(tenantId, month, keys, createdAt)),
+    ...(await decideBudgets(tenantId, previousMonth(month), keys, createdAt)),
     ...(await decideTargets(tenantId, today, keys)),
   ]
   const recorded = await record(tenantId, candidates)

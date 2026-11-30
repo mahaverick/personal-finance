@@ -381,6 +381,15 @@ async function record(tenantId: string, candidates: Candidate[]): Promise<number
 }
 
 /**
+ * Whether an alert kind is a budget or spend-target alert.
+ * @param kind - The kind.
+ * @returns True for a budget or spend-target kind.
+ */
+function isBudgetKind(kind: FinanceAlertKind): boolean {
+  return (FINANCE_BUDGET_ALERT_KINDS as readonly FinanceAlertKind[]).includes(kind)
+}
+
+/**
  * The words of an alert row, from the figures it holds: a card alert's or a
  * budget alert's.
  * @param row - The alert.
@@ -389,7 +398,7 @@ async function record(tenantId: string, candidates: Candidate[]): Promise<number
 function copyOf(row: FinanceAlert): CardAlertCopy {
   // The row's details are the facts the evaluation wrote for this kind.
   const facts = { ...row.details, kind: row.kind }
-  return (FINANCE_BUDGET_ALERT_KINDS as readonly FinanceAlertKind[]).includes(row.kind)
+  return isBudgetKind(row.kind)
     ? budgetAlertCopy(facts as BudgetAlertFacts)
     : cardAlertCopy(facts as CardAlertFacts)
 }
@@ -438,6 +447,9 @@ export async function sendPending(tenantId: string, now: Date): Promise<number> 
                   lead: copy.lead,
                   nextStep: copy.nextStep,
                   appName,
+                  ...(isBudgetKind(row.kind) && {
+                    closing: `Open ${appName} to see your budgets.`,
+                  }),
                 },
               },
             }),
