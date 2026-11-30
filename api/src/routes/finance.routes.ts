@@ -13,6 +13,7 @@
 import { Router } from 'express'
 import { RATE_LIMITS } from '@/constants/rate-limit.constants'
 import { financeAccountController } from '@/controllers/finance-account.controller'
+import { financeBudgetController } from '@/controllers/finance-budget.controller'
 import { financeHoldingsController } from '@/controllers/finance-holdings.controller'
 import { financeStatementController } from '@/controllers/finance-statement.controller'
 import { financeSummaryController } from '@/controllers/finance-summary.controller'
@@ -92,6 +93,15 @@ export function createFinanceRouter(): Router {
 
   router.get('/holdings', financeHoldingsController.get)
   router.get('/summary', financeSummaryController.get)
+  router.get('/budgets', financeBudgetController.list)
+  router.post('/budgets', requireJsonContentType, writeLimiter, financeBudgetController.create)
+  router.patch('/budgets/:id', requireJsonContentType, writeLimiter, financeBudgetController.update)
+  router.delete(
+    '/budgets/:id',
+    requireJsonContentType,
+    writeLimiter,
+    financeBudgetController.remove
+  )
   router.get('/settings', financeTransactionController.settings)
 
   router.get('/transactions', financeTransactionController.list)

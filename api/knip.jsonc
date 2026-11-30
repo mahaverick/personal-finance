@@ -21,6 +21,8 @@
   // both outside this package, so knip sees no use of it.
   "ignoreDependencies": ["@commitlint/cli"],
   "project": ["src/**/*.ts!", "scripts/**", "tests/**/*.ts", "*.ts"],
+  // The alerts job (a later change) reads the budget progress and its type.
+  "ignoreIssues": { "src/services/finance/budget.service.ts": ["exports", "types"] },
   "ignoreFiles": [
     // Type declarations for the sibling .mjs: tsc reads them when a .ts file
     // imports scripts/*.mjs, and nothing imports a .d.mts by name.
@@ -28,5 +30,8 @@
     // Committed lint violations: tests/unit/lint-gates.test.ts lints them by
     // path to prove the cycle and layer-zone rules fire; nothing imports them.
     "tests/fixtures/lint-*/**",
+    // Read by drizzle-kit for the migration; the spend-target repository that
+    // imports it comes with the spend-target service (remove this entry then).
+    "src/database/models/finance-spend-target.model.ts",
   ],
 }

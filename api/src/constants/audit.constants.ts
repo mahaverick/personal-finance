@@ -65,6 +65,8 @@ export const AUDIT_TARGET_TYPES = [
   'finance_transaction',
   'finance_category',
   'finance_rule',
+  'finance_budget',
+  'finance_spend_target',
 ] as const
 
 /**
@@ -419,6 +421,16 @@ export const AUDIT_ACTIONS = {
     target: 'finance_rule',
     metadata: z.strictObject({ source: z.enum(FINANCE_RULE_SOURCES) }),
   },
+  // A member set a monthly budget; the amount is never recorded, only the fields changed.
+  'finance.budget_created': {
+    target: 'finance_budget',
+    metadata: z.strictObject({ categoryId: id }),
+  },
+  'finance.budget_updated': {
+    target: 'finance_budget',
+    metadata: z.strictObject({ changed: changedFields }),
+  },
+  'finance.budget_deleted': { target: 'finance_budget', metadata: z.strictObject({}) },
   // Staff edited a plan's name, description or entitlements; `affected` counts the tenants on it by stored state.
   'plan.updated': {
     target: 'plan',

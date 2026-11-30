@@ -119,6 +119,9 @@ const VALID_METADATA: Record<AuditAction, Record<string, unknown>> = {
   'finance.category_created': { kind: 'spend' },
   'finance.rule_created': { categoryId: 'category-1' },
   'finance.rule_deleted': { source: 'user' },
+  'finance.budget_created': { categoryId: 'category-1' },
+  'finance.budget_updated': { changed: ['amountMinor'] },
+  'finance.budget_deleted': {},
   'user.flags_evaluated': { tenantId: null, clientApp: 'react' },
   'platform.maintenance_mode_changed': {
     from: 'off',
@@ -164,6 +167,9 @@ describe('AUDIT_ACTIONS', () => {
       'finance.account_deleted',
       'finance.account_password_set',
       'finance.account_updated',
+      'finance.budget_created',
+      'finance.budget_deleted',
+      'finance.budget_updated',
       'finance.category_created',
       'finance.member_updated',
       'finance.rule_created',
@@ -449,6 +455,8 @@ describe('audit value sets', () => {
       'finance_transaction',
       'finance_category',
       'finance_rule',
+      'finance_budget',
+      'finance_spend_target',
     ])
   })
 

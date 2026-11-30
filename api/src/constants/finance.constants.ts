@@ -618,3 +618,35 @@ export const CARD_DUE_FALLBACK_DAYS = 20
  * one found later (a backfill) is in-app only.
  */
 export const PARTIAL_PAYMENT_EMAIL_DAYS = 10
+
+/**
+ * The 409 code for a second live budget on the same category and person.
+ */
+export const BUDGET_EXISTS_CODE = 'BUDGET_EXISTS'
+
+/**
+ * The 409 message for a duplicate budget.
+ */
+export const BUDGET_EXISTS_MESSAGE =
+  'This household already has a budget for this category and person. Edit that one instead.'
+
+/**
+ * Shown when a budget's category is not a spend category of the household.
+ */
+export const BUDGET_CATEGORY_INVALID_MESSAGE = 'Choose a spending category from this household.'
+
+/**
+ * The warning percentage a budget starts with.
+ */
+export const BUDGET_DEFAULT_WARN_PCT = 80
+
+/**
+ * The household's accounts whose statements carry spending, which the
+ * budget's data-freshness check watches.
+ */
+export const BUDGET_SPEND_ACCOUNT_KINDS = ['savings', 'credit_card', 'prepaid'] as const
+
+/**
+ * Shown after a budget is saved.
+ */
+export const BUDGET_SAVED_MESSAGE = 'Budget saved.'

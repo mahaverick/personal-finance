@@ -3,6 +3,7 @@
  * statement password: the view says only whether one is saved.
  */
 import type { FinanceAccount } from '@/database/models/finance-account.model'
+import type { FinanceBudget } from '@/database/models/finance-budget.model'
 import type { FinanceCategory } from '@/database/models/finance-category.model'
 import type { FinanceMember } from '@/database/models/finance-member.model'
 import type { FinanceRule } from '@/database/models/finance-rule.model'
@@ -243,5 +244,35 @@ export function presentFinanceRule(row: FinanceRule): FinanceRuleView {
     priority: row.priority,
     source: row.source,
     createdAt: row.createdAt.toISOString(),
+  }
+}
+
+/**
+ * A budget as the API shows it, without its progress.
+ */
+export interface FinanceBudgetView {
+  id: string
+  categoryId: string
+  memberId: string | null
+  amountMinor: number
+  warnPct: number
+  createdAt: string
+  updatedAt: string
+}
+
+/**
+ * Present a budget.
+ * @param row - The row.
+ * @returns The view.
+ */
+export function presentFinanceBudget(row: FinanceBudget): FinanceBudgetView {
+  return {
+    id: row.id,
+    categoryId: row.categoryId,
+    memberId: row.memberId,
+    amountMinor: row.amountMinor,
+    warnPct: row.warnPct,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
   }
 }

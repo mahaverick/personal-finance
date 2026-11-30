@@ -6,6 +6,7 @@
  */
 import { z } from 'zod'
 import {
+  BUDGET_DEFAULT_WARN_PCT,
   FINANCE_ACCOUNT_KINDS,
   FINANCE_INSTITUTIONS,
   FINANCE_NAME_MAX_LENGTH,
@@ -347,3 +348,65 @@ export const holdingsQuerySchema = z.strictObject({
  * A parsed holdings query.
  */
 export type HoldingsQuery = z.output<typeof holdingsQuerySchema>
+
+/**
+ * `GET /finance/budgets` query: the calendar month, `YYYY-MM`; the current
+ * month when absent.
+ */
+export const budgetsQuerySchema = z.strictObject({
+  month: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'month must be a month as YYYY-MM.')
+    .optional(),
+})
+
+/**
+ * A budget's monthly amount in paise.
+ */
+const budgetAmount = z
+  .number('amountMinor must be a number of paise.')
+  .int('amountMinor must be a whole number of paise.')
+  .positive('amountMinor must be more than zero.')
+  .max(Number.MAX_SAFE_INTEGER, 'amountMinor is too large.')
+
+/**
+ * A budget's warning percentage, 1 to 99.
+ */
+const budgetWarnPct = z
+  .number('warnPct must be a number.')
+  .int('warnPct must be a whole number.')
+  .min(1, 'warnPct must be at least 1.')
+  .max(99, 'warnPct must be at most 99.')
+
+/**
+ * `POST /finance/budgets` body. Whether the category and person belong to the
+ * household is a database fact the service checks.
+ */
+export const createBudgetSchema = z.strictObject({
+  categoryId: z.uuid('categoryId must be a category ID.'),
+  memberId: z.uuid('memberId must be a person ID.').nullish(),
+  amountMinor: budgetAmount,
+  warnPct: budgetWarnPct.default(BUDGET_DEFAULT_WARN_PCT),
+})
+
+/**
+ * The validated budget create.
+ */
+export type CreateBudgetInput = z.output<typeof createBudgetSchema>
+
+/**
+ * `PATCH /finance/budgets/:id` body: the amount, the warning percentage, or both.
+ */
+export const updateBudgetSchema = z
+  .strictObject({
+    amountMinor: budgetAmount.optional(),
+    warnPct: budgetWarnPct.optional(),
+  })
+  .refine((body) => body.amountMinor !== undefined || body.warnPct !== undefined, {
+    message: 'Send amountMinor, warnPct or both.',
+  })
+
+/**
+ * The validated budget update.
+ */
+export type UpdateBudgetInput = z.output<typeof updateBudgetSchema>
