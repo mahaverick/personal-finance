@@ -95,6 +95,7 @@ export function createFinanceRouter(): Router {
   router.get('/holdings', financeHoldingsController.get)
   router.get('/summary', financeSummaryController.get)
   router.get('/budgets', financeBudgetController.list)
+  router.get('/budgets/average', financeBudgetController.average)
   router.post('/budgets', requireJsonContentType, writeLimiter, financeBudgetController.create)
   router.patch('/budgets/:id', requireJsonContentType, writeLimiter, financeBudgetController.update)
   router.delete(

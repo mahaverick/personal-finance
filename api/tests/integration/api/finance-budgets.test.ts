@@ -190,6 +190,19 @@ function listBudgets(h: Home, month?: string, token = h.token) {
     .set('Authorization', `Bearer ${token}`)
 }
 
+/**
+ * Read the three-month average a new budget would start from.
+ * @param h - The household.
+ * @param query - The query string.
+ * @param token - The caller's token; the owner's by default.
+ * @returns The response.
+ */
+function averageOf(h: Home, query: string, token = h.token) {
+  return request(app)
+    .get(path(h, `/budgets/average?${query}`))
+    .set('Authorization', `Bearer ${token}`)
+}
+
 describe('finance budgets', () => {
   it('creates_lists_updates_deletes', async () => {
     const h = await home()
@@ -368,6 +381,78 @@ describe('finance budgets', () => {
     const response = await listBudgets(h, '2026-05')
 
     expect(data<Overview>(response).budgets[0]?.threeMonthAverageMinor).toBe(60_000)
+  })
+
+  it('average_for_a_new_budget', async () => {
+    const h = await home()
+    const groceries = await categoryId(h, 'Groceries')
+    const child = await request(app)
+      .post(path(h, '/categories'))
+      .set('Authorization', `Bearer ${h.token}`)
+      .send({ name: 'Fresh produce', kind: 'spend', parentId: groceries })
+    const childId = data<{ id: string }>(child).id
+    await addLine(h, groceries, 30_000, '2026-02-10', { memberId: h.memberA })
+    await addLine(h, childId, 60_000, '2026-03-10', { memberId: h.memberB })
+    await addLine(h, groceries, 90_000, '2026-04-10', { memberId: h.memberA })
+    await addLine(h, groceries, 999_000, '2026-01-31')
+    await addLine(h, groceries, 999_000, '2026-05-01')
+    await addLine(h, groceries, 15_000, '2026-04-11', { direction: 'credit', flags: ['refund'] })
+
+    const household = await averageOf(h, `categoryId=${groceries}&month=2026-05`)
+    const person = await averageOf(h, `categoryId=${groceries}&memberId=${h.memberA}&month=2026-05`)
+
+    expect(household.status).toBe(200)
+    // (30,000 + 60,000 + 90,000 - 15,000) / 3, the same rule as a budget row's average.
+    expect(data<{ threeMonthAverageMinor: number }>(household)).toEqual({
+      threeMonthAverageMinor: 55_000,
+    })
+    expect(data<{ threeMonthAverageMinor: number }>(person).threeMonthAverageMinor).toBe(40_000)
+    await createBudget(h, { categoryId: groceries, amountMinor: 1_000_000 })
+    const listed = await listBudgets(h, '2026-05')
+    expect(data<Overview>(listed).budgets[0]?.threeMonthAverageMinor).toBe(55_000)
+  })
+
+  it('average_validates_like_budgets', async () => {
+    const h = await home()
+    const groceries = await categoryId(h, 'Groceries')
+    const [income] = await sql<{ id: string }[]>`
+      select id from finance_categories where tenant_id = ${h.tenant.id} and kind = 'income' limit 1`
+    const viewer = await createTrackedUser()
+    await userMembershipRepository.create({
+      userId: viewer.id,
+      tenantId: h.tenant.id,
+      role: 'viewer',
+    })
+    const stranger = await createTrackedUser()
+
+    const missing = await averageOf(h, 'month=2026-05')
+    const badMonth = await averageOf(h, `categoryId=${groceries}&month=2026-13`)
+    const incomeAverage = await averageOf(h, `categoryId=${income!.id}`)
+    const foreignCategory = await averageOf(h, `categoryId=${randomUUID()}`)
+    const foreignMember = await averageOf(h, `categoryId=${groceries}&memberId=${randomUUID()}`)
+    const extra = await averageOf(h, `categoryId=${groceries}&other=1`)
+    const asViewer = await averageOf(h, `categoryId=${groceries}`, strongSessionToken(viewer))
+    const asStranger = await averageOf(h, `categoryId=${groceries}`, strongSessionToken(stranger))
+
+    for (const response of [
+      missing,
+      badMonth,
+      incomeAverage,
+      foreignCategory,
+      foreignMember,
+      extra,
+    ]) {
+      expect(response.status).toBe(400)
+    }
+    expect(
+      (incomeAverage.body as { errors: Record<string, string[]> }).errors.categoryId
+    ).toHaveLength(1)
+    expect(
+      (foreignMember.body as { errors: Record<string, string[]> }).errors.memberId
+    ).toHaveLength(1)
+    expect(asViewer.status).toBe(200)
+    expect(data<{ threeMonthAverageMinor: number }>(asViewer).threeMonthAverageMinor).toBe(0)
+    expect(asStranger.status).toBe(404)
   })
 
   it('reports_accounts_without_coverage', async () => {

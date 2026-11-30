@@ -202,6 +202,40 @@ export class FinanceBudgetRepository {
   }
 
   /**
+   * What a category (with every category under it), optionally for one
+   * person, spent on average a month over a span of three months: the same
+   * rule as a budget row's `threeMonthAverageMinor`.
+   * @param tenantId - The household.
+   * @param categoryId - The category.
+   * @param memberId - The person, or null for the household.
+   * @param before - The first day of the three months and the last day of the third.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns The average in paise, rounded.
+   */
+  async threeMonthAverage(
+    tenantId: string,
+    categoryId: string,
+    memberId: string | null,
+    before: { from: string; to: string },
+    executor: DbExecutor = db
+  ): Promise<number> {
+    const [row] = await executor.execute<{ average: number }>(sql`
+      with recursive tree (category_id) as (
+        select ${categoryId}::varchar(36)
+        union all
+        select c.id
+        from tree t
+        join finance_categories c on c.tenant_id = ${tenantId} and c.parent_id = t.category_id
+      ),
+      lines as (${spendLinesCte(tenantId, before.from, before.to)})
+      select round(coalesce(sum(l.spend), 0) / 3.0)::float8 as average
+      from lines l
+      join tree t on t.category_id = l.category_id
+      where (${memberId}::text is null or l.member_id = ${memberId})`)
+    return row?.average ?? 0
+  }
+
+  /**
    * The household's spending accounts with the last day of their imported
    * statements, which tells how fresh the progress figures are.
    * @param tenantId - The household.

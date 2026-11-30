@@ -8,11 +8,13 @@ import { presentFinanceBudget } from '@/presenters/finance.presenter'
 import {
   createBudget,
   deleteBudget,
+  getBudgetAverage,
   getBudgets,
   updateBudget,
 } from '@/services/finance/budget.service'
 import { successResponse } from '@/utilities/response.utilities'
 import {
+  budgetAverageQuerySchema,
   budgetsQuerySchema,
   createBudgetSchema,
   updateBudgetSchema,
@@ -31,6 +33,16 @@ class FinanceBudgetController extends BaseController {
     const { tenantId } = tenantPrincipal(request)
     const query = parseBody(budgetsQuerySchema, request.query)
     successResponse(response, await getBudgets(tenantId, query.month))
+  })
+
+  /**
+   * `GET /finance/budgets/average?categoryId=&memberId=&month=YYYY-MM`: the
+   * three-month average a new budget would start from.
+   */
+  average = this.handle(async (request, response) => {
+    const { tenantId } = tenantPrincipal(request)
+    const query = parseBody(budgetAverageQuerySchema, request.query)
+    successResponse(response, await getBudgetAverage(tenantId, query))
   })
 
   /**

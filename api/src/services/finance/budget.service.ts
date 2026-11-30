@@ -17,12 +17,16 @@ import { FinanceBudgetRepository } from '@/repositories/finance-budget.repositor
 import { FinanceCategoryRepository } from '@/repositories/finance-category.repository'
 import { FinanceMemberRepository } from '@/repositories/finance-member.repository'
 import { record } from '@/services/audit.service'
-import { withTransaction, type DbExecutor } from '@/services/database.service'
+import { db, withTransaction, type DbExecutor } from '@/services/database.service'
 import { fieldError } from '@/services/finance/categorisation.service'
 import { lockWriter } from '@/services/finance/finance-access.service'
 import type { Actor } from '@/types/actor'
 import { isoDayInZone } from '@/utilities/date-text.utilities'
-import type { CreateBudgetInput, UpdateBudgetInput } from '@/validators/finance.validators'
+import type {
+  BudgetAverageQuery,
+  CreateBudgetInput,
+  UpdateBudgetInput,
+} from '@/validators/finance.validators'
 
 const budgetRepository = new FinanceBudgetRepository()
 const categoryRepository = new FinanceCategoryRepository()
@@ -219,6 +223,35 @@ async function assertTargetsValid(
   }
   if (input.memberId && !(await memberRepository.findById(tenantId, input.memberId, executor))) {
     throw fieldError('memberId', OWNER_MEMBER_INVALID_MESSAGE)
+  }
+}
+
+/**
+ * The three-month average a new budget would start from: what the category
+ * (with its children), for the person or the household, spent a month on
+ * average in the three full months before `month`. The same rule as a budget
+ * row's `threeMonthAverageMinor`.
+ * @param tenantId - The household.
+ * @param input - The category, optional person and optional month (the current month when absent).
+ * @param input.categoryId - The category.
+ * @param input.memberId - The person; the household when absent.
+ * @param input.month - `YYYY-MM`.
+ * @returns The average in paise.
+ * @throws {HttpError} 400 on `categoryId` unless a spend category of the household; on `memberId` unless a person of it.
+ */
+export async function getBudgetAverage(
+  tenantId: string,
+  input: BudgetAverageQuery
+): Promise<{ threeMonthAverageMinor: number }> {
+  await assertTargetsValid(tenantId, input, db)
+  const month = input.month ?? currentMonth()
+  return {
+    threeMonthAverageMinor: await budgetRepository.threeMonthAverage(
+      tenantId,
+      input.categoryId,
+      input.memberId ?? null,
+      monthSpan(month).before
+    ),
   }
 }
 

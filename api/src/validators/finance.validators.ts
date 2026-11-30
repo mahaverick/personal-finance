@@ -365,6 +365,22 @@ export const budgetsQuerySchema = z.strictObject({
 })
 
 /**
+ * `GET /finance/budgets/average` query: the category, the person (the
+ * household when absent) and the month a budget would start in (the current
+ * month when absent).
+ */
+export const budgetAverageQuerySchema = z.strictObject({
+  categoryId: z.uuid('categoryId must be a category ID.'),
+  memberId: z.uuid('memberId must be a person ID.').optional(),
+  month: budgetsQuerySchema.shape.month,
+})
+
+/**
+ * A parsed budget average query.
+ */
+export type BudgetAverageQuery = z.output<typeof budgetAverageQuerySchema>
+
+/**
  * A budget's monthly amount in paise.
  */
 const budgetAmount = z
