@@ -16,6 +16,7 @@ Total Amount due
 `7,000.00 = + + -
 Minimum Amount due CREDIT SUMMARY
 `350.00
+Credit Limit (Including cash) Available Credit (Including cash) Cash Limit Available Cash
 Interest will be charged if your total amount due is not paid `1,00,000.00 `93,000.00 `10,000.00 `10,000.00
 Statement period : September 29, 2026 to October 28, 2026
 CREDIT CARD STATEMENT
@@ -118,3 +119,19 @@ def test_unplaceable_line_raises() -> None:
 def test_no_card_header_raises() -> None:
     with pytest.raises(ParseError):
         ic.parse_lines([["0000XXXXXXXX9999", "28/10/2026 1 Interest Charges 0 1.00"]])
+
+
+def test_limits_ignore_amounts_row_placed_first() -> None:
+    lines = [
+        "Previous Balance Purchases / Charges Cash Advances Payments / Credits",
+        "`10,000.00 `2,000.00 `0.00 `5,000.00",
+        "Total Amount due",
+        "`7,000.00 = + + -",
+        "Credit Limit (Including cash) Available Credit (Including cash) Cash Limit Available Cash",
+        "Interest will be charged if your total amount due is not paid "
+        "`1,00,000.00 `93,000.00 `10,000.00 `10,000.00",
+    ]
+    s = ic.parse_summary("\n".join(lines))
+    assert (s["credit_limit_minor"], s["available_limit_minor"]) == (10000000, 9300000)
+    s = ic.parse_summary("\n".join(lines[:4]))
+    assert s["credit_limit_minor"] is None

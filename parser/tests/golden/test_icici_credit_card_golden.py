@@ -30,7 +30,8 @@ def test_statements_reconcile_and_match(results: dict[str, ParseResult]) -> None
         r = results[end]
         assert r.account_mask == E["account_mask"]
         assert len(r.transactions) == want["transactions"]
-        for k in ("total_due_minor", "previous_dues_minor", "finance_charges_minor"):
+        for k in ("total_due_minor", "previous_dues_minor", "finance_charges_minor",
+                  "credit_limit_minor", "available_limit_minor"):
             assert r.summary[k] == want[k]
         net = next(c for c in r.reconciliation.checks if c.name == "net")
         assert abs(net.difference_minor) <= 100

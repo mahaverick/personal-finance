@@ -83,11 +83,13 @@ def parse_summary(first_page_text: str) -> dict[str, int | str | None]:
             break
 
     credit_limit = available = None
-    for ln in lines:
-        lm = _LIMITS.search(ln)
-        if lm:
-            credit_limit, available = parse_inr(lm[1]), parse_inr(lm[2])
-            break
+    label = next((i for i, ln in enumerate(lines) if ln.startswith("Credit Limit")), None)
+    if label is not None:  # only the line(s) right under the heading, never the amounts row
+        for ln in lines[label + 1:label + 3]:
+            lm = _LIMITS.search(ln)
+            if lm:
+                credit_limit, available = parse_inr(lm[1]), parse_inr(lm[2])
+                break
     return {
         "previous_dues_minor": prev,
         "purchases_minor": purchases,
