@@ -53,7 +53,7 @@ function SortHead({
   return (
     <TableHead
       aria-sort={!active ? 'none' : sort.direction === 'asc' ? 'ascending' : 'descending'}
-      className={cn(numeric && 'text-right', className)}
+      className={cn('px-1 whitespace-normal', numeric && 'text-right', className)}
     >
       <button
         type="button"
@@ -74,7 +74,7 @@ function SortHead({
 
 /** A right-aligned number cell. */
 function Num({ children, className }: { children: ReactNode; className?: string }) {
-  return <TableCell className={cn('text-right tabular-nums', className)}>{children}</TableCell>
+  return <TableCell className={cn('px-1 text-right tabular-nums', className)}>{children}</TableCell>
 }
 
 /** The fields the narrow layout hides, listed under an opened row. */
@@ -92,8 +92,8 @@ function DetailList({ row, mutualFund }: { row: Holding; mutualFund: boolean }) 
     <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:hidden">
       {items.map(([term, value]) => (
         <div key={term} className="contents">
-          <dt className="text-muted-foreground">{term}</dt>
-          <dd className="text-right tabular-nums">{value}</dd>
+          <dt className="min-w-0 text-muted-foreground">{term}</dt>
+          <dd className="min-w-0 text-right tabular-nums">{value}</dd>
         </div>
       ))}
     </dl>
@@ -108,11 +108,11 @@ function PartsList({ row, accounts }: { row: Holding; accounts: readonly Holding
         const account = accounts.find((a) => a.accountId === part.accountId)
         return (
           <li key={part.accountId} className="flex flex-wrap justify-between gap-x-4">
-            <span>
+            <span className="min-w-0 wrap-anywhere">
               <Pii>{account?.ownerName ?? 'Joint'}</Pii>
               <span className="text-muted-foreground"> · {account?.name}</span>
             </span>
-            <span className="tabular-nums">
+            <span className="min-w-0 tabular-nums">
               {part.quantity} · {formatInr(part.investedMinor)} invested ·{' '}
               {formatInr(part.presentMinor)} now
             </span>
@@ -144,7 +144,7 @@ function HoldingRow({
   return (
     <>
       <TableRow>
-        <TableCell className="font-medium">
+        <TableCell className="px-1 font-medium wrap-anywhere whitespace-normal">
           <button
             type="button"
             aria-expanded={open}
@@ -168,7 +168,7 @@ function HoldingRow({
             </Badge>
           )}
         </TableCell>
-        <TableCell className={WIDE}>
+        <TableCell className={cn(WIDE, 'px-1 wrap-anywhere whitespace-normal')}>
           {(mutualFund ? row.instrumentType : row.sector) ?? '—'}
         </TableCell>
         <Num className={WIDE}>{row.quantity}</Num>
@@ -185,7 +185,7 @@ function HoldingRow({
       </TableRow>
       {open && (
         <TableRow>
-          <TableCell colSpan={columnCount} className="bg-muted/30">
+          <TableCell colSpan={columnCount} className="bg-muted/30 wrap-anywhere whitespace-normal">
             {/* The grid sits inside: a td that is not display:table-cell loses its colspan. */}
             <div className="grid gap-3">
               <DetailList row={row} mutualFund={mutualFund} />
@@ -276,7 +276,7 @@ export function HoldingsTable({
     <SortHead key="share" label="Share" sortKey="share" className={WIDE} {...head} />,
   ].filter((cell) => cell !== false)
   return (
-    <Table aria-label={title}>
+    <Table aria-label={title} className="text-xs">
       <TableHeader>
         <TableRow>{heads}</TableRow>
       </TableHeader>

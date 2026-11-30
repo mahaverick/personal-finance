@@ -124,14 +124,14 @@ function HoldingsContent({ slug, view }: { slug: string; view: HoldingsView }) {
     <>
       <Banners accounts={view.accounts} />
       <TotalsLine totals={view.totals.total} unverified={unverified} />
-      <Card>
+      <Card className="min-w-0">
         <CardHeader>
           <CardTitle>
             <h3>Stocks ({stocks.length})</h3>
           </CardTitle>
           <TotalsLine totals={view.totals.equity} unverified={unverified} />
         </CardHeader>
-        <CardContent>
+        <CardContent className="px-2 sm:px-(--card-spacing)">
           {stocks.length === 0 ? (
             <Note tone="passive">No stocks in this view.</Note>
           ) : (
@@ -144,14 +144,14 @@ function HoldingsContent({ slug, view }: { slug: string; view: HoldingsView }) {
           )}
         </CardContent>
       </Card>
-      <Card>
+      <Card className="min-w-0">
         <CardHeader>
           <CardTitle>
             <h3>Mutual funds ({funds.length})</h3>
           </CardTitle>
           <TotalsLine totals={view.totals.mutual_funds} unverified={unverified} />
         </CardHeader>
-        <CardContent>
+        <CardContent className="px-2 sm:px-(--card-spacing)">
           {funds.length === 0 ? (
             <Note tone="passive">No mutual funds in this view.</Note>
           ) : (
@@ -189,7 +189,7 @@ function HoldingsPage() {
   const picked = holdings.data?.asOf ?? ''
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h2 className="text-lg font-medium">
           Holdings
