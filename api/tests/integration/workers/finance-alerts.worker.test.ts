@@ -10,6 +10,7 @@ import { afterAll, describe, expect, it, vi } from 'vite-plus/test'
 import { FINANCE_CARD_ALERTS_JOB } from '@/jobs/finance-alerts.job'
 import * as budgetAlerts from '@/services/finance/budget-alert.service'
 import * as cardAlerts from '@/services/finance/card-alert.service'
+import * as forecastAlerts from '@/services/finance/forecast-alert.service'
 import { logger } from '@/services/logger.service'
 import {
   addJob,
@@ -42,6 +43,9 @@ describe('finance-alerts.worker', () => {
     const loggerError = vi.spyOn(logger, 'error')
     vi.spyOn(cardAlerts, 'runCardAlerts').mockRejectedValueOnce(new Error('card run down'))
     vi.spyOn(budgetAlerts, 'runBudgetAlerts').mockRejectedValueOnce(new Error('budget run down'))
+    vi.spyOn(forecastAlerts, 'runForecastAlerts').mockRejectedValueOnce(
+      new Error('forecast run down')
+    )
     try {
       const job = await addJob(
         getFinanceAlertsQueue(),
@@ -56,7 +60,7 @@ describe('finance-alerts.worker', () => {
       const messages = loggerError.mock.calls
         .filter(([message]) => message === 'A finance alerts run failed')
         .map(([, meta]) => (meta as { error: Error }).error.message)
-      expect(messages).toEqual(['card run down', 'budget run down'])
+      expect(messages).toEqual(['card run down', 'budget run down', 'forecast run down'])
     } finally {
       vi.restoreAllMocks()
     }

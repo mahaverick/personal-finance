@@ -32,6 +32,7 @@ describe('NOTIFICATION_TYPES', () => {
       'finance_budget_exceeded',
       'finance_spend_target_behind',
       'finance_spend_target_reached',
+      'finance_forecast_shortfall',
     ])
   })
 

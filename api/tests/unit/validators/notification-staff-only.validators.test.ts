@@ -24,6 +24,7 @@ const EMAIL_SWITCHABLE_TYPES: ReadonlySet<string> = new Set([
   'finance_budget_exceeded',
   'finance_spend_target_behind',
   'finance_spend_target_reached',
+  'finance_forecast_shortfall',
 ])
 
 /**
@@ -85,6 +86,7 @@ describe('updatePreferencesSchemaFor never admits emailEnabled false', () => {
     'finance_budget_exceeded',
     'finance_spend_target_behind',
     'finance_spend_target_reached',
+    'finance_forecast_shortfall',
   ] as const)('accepts emailEnabled false for %s, a household finance notice', (type) => {
     const result = updatePreferencesSchemaFor(false).safeParse({
       preferences: [entry(type, false, true)],

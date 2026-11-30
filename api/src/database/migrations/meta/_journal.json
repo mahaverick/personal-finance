@@ -407,6 +407,13 @@
       "when": 1796069928398,
       "tag": "0057_finance_expected_items",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796074838983,
+      "tag": "0058_finance_forecast_alert_kind",
+      "breakpoints": true
     }
   ]
 }

@@ -1,10 +1,11 @@
 /**
  * @file The pass that follows a change to a household's transactions: match
  * transfers first, so their flags are set, then categorise, so a transfer
- * reads as one, and then suggest recurring items, then evaluate the budget and spend-target alerts. Each step logs its own failure and never throws.
+ * reads as one, and then suggest recurring items, then evaluate the budget and spend-target alerts and the forecast shortfall alert. Each step logs its own failure and never throws.
  */
 import { evaluateBudgetAlertsQuietly } from '@/services/finance/budget-alert.service'
 import { categoriseTransactionsQuietly } from '@/services/finance/categorisation.service'
+import { evaluateForecastAlertsQuietly } from '@/services/finance/forecast-alert.service'
 import { detectRecurringQuietly } from '@/services/finance/recurring-detection.service'
 import { matchTransfersQuietly } from '@/services/finance/transfer-matching.service'
 
@@ -24,4 +25,5 @@ export async function reconcileQuietly(
   await categoriseTransactionsQuietly(tenantId, transactionIds, options)
   await detectRecurringQuietly(tenantId)
   await evaluateBudgetAlertsQuietly(tenantId)
+  await evaluateForecastAlertsQuietly(tenantId)
 }

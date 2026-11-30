@@ -1,0 +1,269 @@
+/**
+ * @file The forecast shortfall alert against the real database and
+ * notification queue with a fixed clock: an account whose forecast goes
+ * below zero within 30 days alerts in-app and by email, once per account and
+ * month; nothing beyond day 30; the notice names the account, the day and
+ * the amount, never a merchant or an item. The daily run and the reconcile
+ * pass both evaluate it. Amounts are synthetic paise.
+ */
+import { randomUUID } from 'node:crypto'
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
+import { FINANCE_ALERT_TIME_ZONE } from '@/constants/finance.constants'
+import type { Tenant } from '@/database/models/tenant.model'
+import type { User } from '@/database/models/user.model'
+import type { NotificationJobData } from '@/jobs/notification.job'
+import { FinanceExpectedItemRepository } from '@/repositories/finance-expected-item.repository'
+import { TenantRepository } from '@/repositories/tenant.repository'
+import { UserMembershipRepository } from '@/repositories/user-membership.repository'
+import { sql } from '@/services/database.service'
+import { reconcileQuietly } from '@/services/finance/finance-reconcile.service'
+import {
+  evaluateForecastAlerts,
+  runForecastAlerts,
+} from '@/services/finance/forecast-alert.service'
+import { closeQueue, getEmailQueue, getNotificationQueue } from '@/services/queue.service'
+import {
+  renderFinanceCardAlertTemplate,
+  type FinanceCardAlertVariables,
+} from '@/templates/email/finance-card-alert.template'
+import { isoDayInZone } from '@/utilities/date-text.utilities'
+import { addDays } from '@/utilities/finance-schedule.utilities'
+import { truncateAuditLogs } from '../../../helpers/audit-log'
+import { createTrackedUser, deleteTrackedUsers } from '../../../helpers/platform-users'
+import { queuedJobs } from '../../../helpers/queue-jobs'
+
+const tenantRepository = new TenantRepository()
+const membershipRepository = new UserMembershipRepository()
+const itemRepository = new FinanceExpectedItemRepository()
+const tenantIds: string[] = []
+
+const TODAY = '2027-03-28'
+const NOW = new Date(`${TODAY}T10:00:00+05:30`)
+
+beforeEach(async () => {
+  await getNotificationQueue().obliterate({ force: true })
+})
+
+afterEach(async () => {
+  await truncateAuditLogs()
+  await getNotificationQueue().obliterate({ force: true })
+  await getEmailQueue().obliterate({ force: true })
+  if (tenantIds.length > 0) await sql`delete from tenants where id = any(${tenantIds})`
+  tenantIds.length = 0
+  await deleteTrackedUsers()
+})
+
+afterAll(async () => {
+  await closeQueue()
+})
+
+/**
+ * A household of two with "Salary account" holding a known balance.
+ */
+interface Home {
+  tenant: Tenant
+  owner: User
+  partner: User
+  savingsId: string
+}
+
+/**
+ * A household whose savings account closed a statement on a day.
+ * @param balanceOn - The balance date.
+ * @param closingMinor - The closing balance.
+ * @returns The household.
+ */
+async function home(balanceOn: string, closingMinor: number): Promise<Home> {
+  const owner = await createTrackedUser({ firstName: 'Asha', lastName: 'Rao' })
+  const partner = await createTrackedUser({ firstName: 'Ravi', lastName: 'Rao' })
+  const tenant = await tenantRepository.create({
+    name: 'Forecast Alert Home',
+    slug: `forecast-alert-${randomUUID()}`,
+    ownerId: owner.id,
+  })
+  tenantIds.push(tenant.id)
+  await membershipRepository.create({ userId: partner.id, tenantId: tenant.id, role: 'editor' })
+  const [savings] = await sql<{ id: string }[]>`
+    insert into finance_accounts (tenant_id, institution, kind, name, number_mask)
+    values (${tenant.id}, 'hdfc', 'savings', 'Salary account', '3001') returning id`
+  await sql`
+    insert into finance_statements (tenant_id, account_id, file_key, file_sha256, byte_size, status, period_start, period_end, summary)
+    values (${tenant.id}, ${savings!.id}, ${`k/${randomUUID()}`}, ${randomUUID().replaceAll('-', '').repeat(2)}, 1,
+            'imported', ${addDays(balanceOn, -30)}, ${balanceOn}, ${JSON.stringify({ closing_minor: closingMinor })}::jsonb)`
+  return { tenant, owner, partner, savingsId: savings!.id }
+}
+
+/**
+ * A confirmed one-off monthly outflow on the savings account.
+ * @param h - The household.
+ * @param name - The item's name.
+ * @param amountMinor - The amount.
+ * @param on - Its first (and so next) day.
+ */
+async function addRent(h: Home, name: string, amountMinor: number, on: string): Promise<void> {
+  await itemRepository.insert({
+    tenantId: h.tenant.id,
+    accountId: h.savingsId,
+    name,
+    direction: 'outflow',
+    amountMinor,
+    schedule: { kind: 'monthly', day: Number(on.slice(8)) },
+    startsOn: on,
+    endsOn: null,
+    categoryId: null,
+    matchMerchant: null,
+    source: 'user',
+    status: 'confirmed',
+    createdByUserId: null,
+  })
+}
+
+/**
+ * The household's alert rows.
+ * @param h - The household.
+ * @returns Kind, key, account and delivery.
+ */
+async function alertsOf(
+  h: Home
+): Promise<{ kind: string; dedupeKey: string; accountId: string | null; isEmailed: boolean }[]> {
+  return sql`
+    select kind, dedupe_key as "dedupeKey", account_id as "accountId", is_emailed as "isEmailed"
+    from finance_alerts where tenant_id = ${h.tenant.id} order by dedupe_key`
+}
+
+/**
+ * The household members' queued notices.
+ * @param h - The household.
+ * @returns The jobs' data.
+ */
+async function noticesOf(h: Home): Promise<NotificationJobData[]> {
+  const userIds = new Set([h.owner.id, h.partner.id])
+  const jobs = await queuedJobs<NotificationJobData>(getNotificationQueue())
+  return jobs.map((job) => job.data).filter((data) => userIds.has(data.userId))
+}
+
+describe('forecast shortfall alert', () => {
+  it('fires_when_below_zero_within_30_days', async () => {
+    const h = await home(TODAY, 1_000_000)
+    await addRent(h, 'TEST RENT', 2_500_000, '2027-04-05')
+
+    await evaluateForecastAlerts(h.tenant.id, NOW)
+
+    expect(await alertsOf(h)).toEqual([
+      {
+        kind: 'forecast_shortfall',
+        dedupeKey: `forecast-short:${h.savingsId}:2027-03`,
+        accountId: h.savingsId,
+        isEmailed: true,
+      },
+    ])
+    const notices = await noticesOf(h)
+    expect(notices).toHaveLength(2)
+    expect(notices.every((notice) => notice.type === 'finance_forecast_shortfall')).toBe(true)
+    expect(notices[0]?.body).toContain(
+      'Salary account may go below zero around 5 April 2027 (forecast ₹-15,000). Check upcoming bills on the Planning page.'
+    )
+    const variables = notices[0]?.email?.variables as unknown as FinanceCardAlertVariables
+    const rendered = renderFinanceCardAlertTemplate(variables)
+    expect(rendered.text).toContain('Open ')
+    expect(rendered.text).toContain('to see the Planning page.')
+    expect(rendered.html).toContain('to see the Planning page.')
+    expect(rendered.text).not.toContain('see the statement')
+    expect(rendered.text).not.toContain('your budgets')
+  })
+
+  it('includes_day_30_and_not_beyond', async () => {
+    const edge = await home(TODAY, 1_000_000)
+    await addRent(edge, 'TEST RENT', 2_500_000, addDays(TODAY, 30))
+    const beyond = await home(TODAY, 1_000_000)
+    await addRent(beyond, 'TEST RENT', 2_500_000, addDays(TODAY, 31))
+
+    await evaluateForecastAlerts(edge.tenant.id, NOW)
+    await evaluateForecastAlerts(beyond.tenant.id, NOW)
+
+    expect(await alertsOf(edge)).toHaveLength(1)
+    expect(await alertsOf(beyond)).toEqual([])
+    expect(await noticesOf(beyond)).toEqual([])
+  })
+
+  it('not_beyond_30_days', async () => {
+    const h = await home(TODAY, 1_000_000)
+    await addRent(h, 'TEST RENT', 2_500_000, '2027-05-20')
+    await evaluateForecastAlerts(h.tenant.id, NOW)
+    expect(await alertsOf(h)).toEqual([])
+  })
+
+  it('stays_quiet_when_the_balance_holds', async () => {
+    const h = await home(TODAY, 5_000_000)
+    await addRent(h, 'TEST RENT', 2_500_000, '2027-04-05')
+    await evaluateForecastAlerts(h.tenant.id, NOW)
+    expect(await alertsOf(h)).toEqual([])
+  })
+
+  it('once_per_account_per_month', async () => {
+    const h = await home(TODAY, 1_000_000)
+    await addRent(h, 'TEST RENT', 2_500_000, '2027-04-05')
+
+    await evaluateForecastAlerts(h.tenant.id, NOW)
+    await evaluateForecastAlerts(h.tenant.id, new Date('2027-03-30T10:00:00+05:30'))
+    expect(await alertsOf(h)).toHaveLength(1)
+    expect(await noticesOf(h)).toHaveLength(2)
+
+    await evaluateForecastAlerts(h.tenant.id, new Date('2027-04-02T10:00:00+05:30'))
+    const keys = await alertsOf(h)
+    expect(keys.map((alert) => alert.dedupeKey)).toEqual([
+      `forecast-short:${h.savingsId}:2027-03`,
+      `forecast-short:${h.savingsId}:2027-04`,
+    ])
+  })
+
+  it('copy_without_merchants', async () => {
+    const h = await home(TODAY, 1_000_000)
+    await addRent(h, 'TEST RENT', 2_500_000, '2027-04-05')
+    const [statement] = await sql<{ id: string }[]>`
+      select id from finance_statements where tenant_id = ${h.tenant.id} limit 1`
+    await sql`
+      insert into finance_transactions (tenant_id, account_id, statement_id, posted_on, description, merchant, amount_minor, direction, fingerprint, flags)
+      values (${h.tenant.id}, ${h.savingsId}, ${statement!.id}, '2027-03-10', 'FAKESHOP ORDER', 'FAKESHOP', 100_000, 'debit', ${randomUUID().replaceAll('-', '').repeat(2)}, ${[]}::text[])`
+
+    await evaluateForecastAlerts(h.tenant.id, NOW)
+
+    const notices = await noticesOf(h)
+    expect(notices.length).toBeGreaterThan(0)
+    const everything = JSON.stringify(notices)
+    expect(everything).not.toContain('FAKESHOP')
+    expect(everything).not.toContain('TEST RENT')
+  })
+
+  it('stale_account_never_alerts', async () => {
+    const h = await home(TODAY, 1_000_000)
+    await sql`delete from finance_statements where tenant_id = ${h.tenant.id}`
+    await addRent(h, 'TEST RENT', 2_500_000, '2027-04-05')
+    await evaluateForecastAlerts(h.tenant.id, NOW)
+    expect(await alertsOf(h)).toEqual([])
+  })
+})
+
+describe('triggers', () => {
+  it('daily_run_includes_forecast', async () => {
+    const h = await home(TODAY, 1_000_000)
+    await addRent(h, 'TEST RENT', 2_500_000, '2027-04-05')
+
+    const run = await runForecastAlerts(NOW)
+
+    expect(run.households).toBeGreaterThanOrEqual(1)
+    const alerts = await alertsOf(h)
+    expect(alerts.map((alert) => alert.kind)).toEqual(['forecast_shortfall'])
+  })
+
+  it('reconcile_pass_includes_forecast', async () => {
+    const today = isoDayInZone(new Date(), FINANCE_ALERT_TIME_ZONE)
+    const h = await home(today, 1_000_000)
+    await addRent(h, 'TEST RENT', 2_500_000, addDays(today, 5))
+
+    await reconcileQuietly(h.tenant.id, undefined, { useAi: false })
+
+    const alerts = await alertsOf(h)
+    expect(alerts.map((alert) => alert.kind)).toEqual(['forecast_shortfall'])
+  })
+})

@@ -603,11 +603,23 @@ export const FINANCE_BUDGET_ALERT_KINDS = [
 ] as const
 
 /**
+ * The forecast alert: a savings account's forecast, with everyday spending,
+ * goes below zero within the next 30 days.
+ */
+export const FINANCE_FORECAST_ALERT_KINDS = ['forecast_shortfall'] as const
+
+/**
+ * How many days past today the shortfall alert looks.
+ */
+export const FORECAST_ALERT_DAYS = 30
+
+/**
  * Every alert kind a `finance_alerts` row may carry.
  */
 export const FINANCE_ALERT_KINDS = [
   ...FINANCE_CARD_ALERT_KINDS,
   ...FINANCE_BUDGET_ALERT_KINDS,
+  ...FINANCE_FORECAST_ALERT_KINDS,
 ] as const
 
 /**
@@ -619,6 +631,11 @@ export type FinanceCardAlertKind = (typeof FINANCE_CARD_ALERT_KINDS)[number]
  * One of `FINANCE_BUDGET_ALERT_KINDS`.
  */
 export type FinanceBudgetAlertKind = (typeof FINANCE_BUDGET_ALERT_KINDS)[number]
+
+/**
+ * One of `FINANCE_FORECAST_ALERT_KINDS`.
+ */
+export type FinanceForecastAlertKind = (typeof FINANCE_FORECAST_ALERT_KINDS)[number]
 
 /**
  * One of `FINANCE_ALERT_KINDS`.

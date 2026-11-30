@@ -165,6 +165,24 @@ export class FinanceAlertRepository {
   }
 
   /**
+   * The households the forecast alert visits: every live one with a live
+   * savings account, or a forecast alert still to send.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns The tenant ids.
+   */
+  async listTenantIdsWithSavings(executor: DbExecutor = db): Promise<string[]> {
+    const rows = await executor.execute<{ tenantId: string }>(sql`
+      select a.tenant_id as "tenantId" from finance_accounts a
+      join tenants t on t.id = a.tenant_id and t.deleted_at is null
+      where a.kind = 'savings' and a.deleted_at is null
+      union
+      select f.tenant_id as "tenantId" from finance_alerts f
+      join tenants t on t.id = f.tenant_id and t.deleted_at is null
+      where f.notified_at is null and f.kind = 'forecast_shortfall'`)
+    return rows.map((row) => row.tenantId)
+  }
+
+  /**
    * The household's stored card statements of live cards that have a period
    * and a summary, with each card's name and the live account it is paid
    * from (null when unset or removed), oldest period first.

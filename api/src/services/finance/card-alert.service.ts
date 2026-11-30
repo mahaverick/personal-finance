@@ -31,6 +31,7 @@ import {
   FINANCE_ALERT_TIME_ZONE,
   PARTIAL_PAYMENT_EMAIL_DAYS,
   FINANCE_BUDGET_ALERT_KINDS,
+  FINANCE_FORECAST_ALERT_KINDS,
   type FinanceAlertKind,
   type FinanceCardAlertKind,
 } from '@/constants/finance.constants'
@@ -56,6 +57,10 @@ import {
   type CardAlertCopy,
   type CardAlertFacts,
 } from '@/templates/email/finance-card-alert.template'
+import {
+  forecastAlertCopy,
+  type ForecastAlertFacts,
+} from '@/templates/email/finance-forecast-alert.template'
 
 const alertRepository = new FinanceAlertRepository()
 const membershipRepository = new UserMembershipRepository()
@@ -84,6 +89,7 @@ const NOTIFICATION_TYPE_OF: Record<FinanceAlertKind, NotificationType> = {
   budget_exceeded: 'finance_budget_exceeded',
   spend_target_behind: 'finance_spend_target_behind',
   spend_target_reached: 'finance_spend_target_reached',
+  forecast_shortfall: 'finance_forecast_shortfall',
 }
 
 /**
@@ -347,6 +353,15 @@ function isBudgetKind(kind: FinanceAlertKind): boolean {
 }
 
 /**
+ * Whether an alert kind is the forecast shortfall.
+ * @param kind - The kind.
+ * @returns True for a forecast kind.
+ */
+function isForecastKind(kind: FinanceAlertKind): boolean {
+  return (FINANCE_FORECAST_ALERT_KINDS as readonly FinanceAlertKind[]).includes(kind)
+}
+
+/**
  * The words of an alert row, from the figures it holds: a card alert's or a
  * budget alert's.
  * @param row - The alert.
@@ -355,9 +370,22 @@ function isBudgetKind(kind: FinanceAlertKind): boolean {
 function copyOf(row: FinanceAlert): CardAlertCopy {
   // The row's details are the facts the evaluation wrote for this kind.
   const facts = { ...row.details, kind: row.kind }
+  if (isForecastKind(row.kind)) return forecastAlertCopy(facts as ForecastAlertFacts)
   return isBudgetKind(row.kind)
     ? budgetAlertCopy(facts as BudgetAlertFacts)
     : cardAlertCopy(facts as CardAlertFacts)
+}
+
+/**
+ * The line a mail closes with: each family points to its own page.
+ * @param kind - The alert's kind.
+ * @param appName - The app's name.
+ * @returns The closing line, or undefined for the default (a card alert's).
+ */
+function closingOf(kind: FinanceAlertKind, appName: string): string | undefined {
+  if (isForecastKind(kind)) return `Open ${appName} to see the Planning page.`
+  if (isBudgetKind(kind)) return `Open ${appName} to see your budgets.`
+  return undefined
 }
 
 /**
@@ -379,6 +407,7 @@ export async function sendPending(tenantId: string, now: Date): Promise<number> 
   for (const row of pending) {
     try {
       const copy = copyOf(row)
+      const closing = closingOf(row.kind, appName)
       for (const user of recipients) {
         const dedupeKey = `finance-alert-${row.id}-${user.id}`
         await addNotificationJob(
@@ -404,9 +433,7 @@ export async function sendPending(tenantId: string, now: Date): Promise<number> 
                   lead: copy.lead,
                   nextStep: copy.nextStep,
                   appName,
-                  ...(isBudgetKind(row.kind) && {
-                    closing: `Open ${appName} to see your budgets.`,
-                  }),
+                  ...(closing !== undefined && { closing }),
                 },
               },
             }),
