@@ -723,3 +723,72 @@ export const SPEND_TARGET_NAME_MAX_LENGTH = 80
  * Shown after a spend target is saved.
  */
 export const SPEND_TARGET_SAVED_MESSAGE = 'Spend target saved.'
+
+/**
+ * Which way an expected item moves money on its account.
+ */
+export const EXPECTED_ITEM_DIRECTIONS = ['outflow', 'inflow'] as const
+
+/**
+ * One of `EXPECTED_ITEM_DIRECTIONS`.
+ */
+export type ExpectedItemDirection = (typeof EXPECTED_ITEM_DIRECTIONS)[number]
+
+/**
+ * Where an expected item came from: a person added it, or detection suggested it.
+ */
+export const EXPECTED_ITEM_SOURCES = ['user', 'detected'] as const
+
+/**
+ * One of `EXPECTED_ITEM_SOURCES`.
+ */
+export type ExpectedItemSource = (typeof EXPECTED_ITEM_SOURCES)[number]
+
+/**
+ * Whether a person has confirmed an expected item. Only confirmed items count
+ * in the forecast.
+ */
+export const EXPECTED_ITEM_STATUSES = ['suggested', 'confirmed', 'dismissed'] as const
+
+/**
+ * One of `EXPECTED_ITEM_STATUSES`.
+ */
+export type ExpectedItemStatus = (typeof EXPECTED_ITEM_STATUSES)[number]
+
+/**
+ * The statuses the expected items list shows when none is asked for.
+ */
+export const EXPECTED_ITEM_DEFAULT_STATUSES: readonly ExpectedItemStatus[] = [
+  'suggested',
+  'confirmed',
+]
+
+/**
+ * The longest an expected item's name may be.
+ */
+export const EXPECTED_ITEM_NAME_MAX_LENGTH = 80
+
+/**
+ * The longest merchant text an expected item matches lines by.
+ */
+export const EXPECTED_ITEM_MERCHANT_MAX_LENGTH = 120
+
+/**
+ * Shown when an expected item's account is not a live savings account of the household.
+ */
+export const EXPECTED_ITEM_ACCOUNT_INVALID_MESSAGE = 'Choose a savings account from this household.'
+
+/**
+ * Shown when an expected item's category is not the household's.
+ */
+export const EXPECTED_ITEM_CATEGORY_INVALID_MESSAGE = 'Choose a category from this household.'
+
+/**
+ * Shown when an expected item ends before it starts.
+ */
+export const EXPECTED_ITEM_PERIOD_INVALID_MESSAGE = 'endsOn must not be before startsOn.'
+
+/**
+ * Shown after an expected item is saved.
+ */
+export const EXPECTED_ITEM_SAVED_MESSAGE = 'Expected item saved.'

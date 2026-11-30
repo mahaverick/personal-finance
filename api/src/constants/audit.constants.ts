@@ -67,6 +67,7 @@ export const AUDIT_TARGET_TYPES = [
   'finance_rule',
   'finance_budget',
   'finance_spend_target',
+  'finance_expected_item',
 ] as const
 
 /**
@@ -442,6 +443,19 @@ export const AUDIT_ACTIONS = {
   },
   'finance.spend_target_deleted': {
     target: 'finance_spend_target',
+    metadata: z.strictObject({}),
+  },
+  // A member added, changed or removed an expected item; the amount is never recorded.
+  'finance.expected_item_created': {
+    target: 'finance_expected_item',
+    metadata: z.strictObject({ accountId: id }),
+  },
+  'finance.expected_item_updated': {
+    target: 'finance_expected_item',
+    metadata: z.strictObject({ changed: changedFields }),
+  },
+  'finance.expected_item_deleted': {
+    target: 'finance_expected_item',
     metadata: z.strictObject({}),
   },
   // Staff edited a plan's name, description or entitlements; `affected` counts the tenants on it by stored state.

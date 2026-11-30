@@ -18,6 +18,11 @@ import {
   FINANCE_STATEMENT_STATUSES,
   FINANCE_TRANSACTION_FLAGS,
   RULE_PATTERN_INVALID_MESSAGE,
+  EXPECTED_ITEM_DIRECTIONS,
+  EXPECTED_ITEM_MERCHANT_MAX_LENGTH,
+  EXPECTED_ITEM_NAME_MAX_LENGTH,
+  EXPECTED_ITEM_PERIOD_INVALID_MESSAGE,
+  EXPECTED_ITEM_STATUSES,
   SPEND_TARGET_EXCLUDED_MAX,
   SPEND_TARGET_NAME_MAX_LENGTH,
   SPEND_TARGET_PERIOD_INVALID_MESSAGE,
@@ -440,9 +445,13 @@ function dayField(label: string) {
   return z
     .string(`${label} must be a day as YYYY-MM-DD.`)
     .regex(/^\d{4}-\d{2}-\d{2}$/, `${label} must be a day as YYYY-MM-DD.`)
-    .refine((value) => new Date(`${value}T00:00:00Z`).toISOString().startsWith(value), {
-      message: `${label} must be a day that exists.`,
-    })
+    .refine(
+      (value) => {
+        const day = new Date(`${value}T00:00:00Z`)
+        return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value)
+      },
+      { message: `${label} must be a day that exists.` }
+    )
 }
 
 /**
@@ -501,3 +510,118 @@ export const updateSpendTargetSchema = z
  * The validated spend target update.
  */
 export type UpdateSpendTargetInput = z.output<typeof updateSpendTargetSchema>
+
+/**
+ * A day of the month, 1 to 31; a month with fewer days takes its last day.
+ */
+const dayOfMonth = z
+  .number('day must be a number.')
+  .int('day must be a whole number.')
+  .min(1, 'day must be from 1 to 31.')
+  .max(31, 'day must be from 1 to 31.')
+
+/**
+ * An expected item's schedule: monthly, every 2 to 12 months from the item's
+ * start, yearly, or once.
+ */
+const expectedItemSchedule = z.discriminatedUnion(
+  'kind',
+  [
+    z.strictObject({ kind: z.literal('monthly'), day: dayOfMonth }),
+    z.strictObject({
+      kind: z.literal('every_n_months'),
+      n: z
+        .number('n must be a number.')
+        .int('n must be a whole number.')
+        .min(2, 'n must be from 2 to 12.')
+        .max(12, 'n must be from 2 to 12.'),
+      day: dayOfMonth,
+    }),
+    z.strictObject({
+      kind: z.literal('yearly'),
+      month: z
+        .number('month must be a number.')
+        .int('month must be a whole number.')
+        .min(1, 'month must be from 1 to 12.')
+        .max(12, 'month must be from 1 to 12.'),
+      day: dayOfMonth,
+    }),
+    z.strictObject({ kind: z.literal('once'), on: dayField('on') }),
+  ],
+  'schedule.kind must be monthly, every_n_months, yearly or once.'
+)
+
+/**
+ * The text lines of an expected item are matched by.
+ */
+const expectedItemMerchant = nameField('Merchant', EXPECTED_ITEM_MERCHANT_MAX_LENGTH)
+
+/**
+ * `GET /finance/expected-items` query: one status, or none for suggested and confirmed.
+ */
+export const expectedItemListSchema = z.strictObject({
+  status: z
+    .enum(EXPECTED_ITEM_STATUSES, 'status must be suggested, confirmed or dismissed.')
+    .optional(),
+})
+
+/**
+ * `POST /finance/expected-items` body. Whether the account is a live savings
+ * account and the category belongs to the household are database facts the
+ * service checks. The source and status are the server's: a person's own
+ * item is confirmed.
+ */
+export const createExpectedItemSchema = z
+  .strictObject({
+    accountId: z.uuid('accountId must be an account ID.'),
+    name: nameField('Name', EXPECTED_ITEM_NAME_MAX_LENGTH),
+    direction: z.enum(EXPECTED_ITEM_DIRECTIONS, 'direction must be outflow or inflow.'),
+    amountMinor: budgetAmount,
+    schedule: expectedItemSchedule,
+    startsOn: dayField('startsOn'),
+    endsOn: dayField('endsOn').nullable().default(null),
+    categoryId: z.uuid('categoryId must be a category ID.').nullable().default(null),
+    matchMerchant: expectedItemMerchant.nullable().default(null),
+  })
+  .refine((body) => body.endsOn === null || body.endsOn >= body.startsOn, {
+    message: EXPECTED_ITEM_PERIOD_INVALID_MESSAGE,
+    path: ['endsOn'],
+  })
+
+/**
+ * The validated expected item create.
+ */
+export type CreateExpectedItemInput = z.output<typeof createExpectedItemSchema>
+
+/**
+ * `PATCH /finance/expected-items/:id` body: any of the fields, at least one,
+ * including `status` to confirm or dismiss a suggestion. The period is
+ * checked against the stored one when only one end is sent.
+ */
+export const updateExpectedItemSchema = z
+  .strictObject({
+    accountId: z.uuid('accountId must be an account ID.').optional(),
+    name: nameField('Name', EXPECTED_ITEM_NAME_MAX_LENGTH).optional(),
+    direction: z.enum(EXPECTED_ITEM_DIRECTIONS, 'direction must be outflow or inflow.').optional(),
+    amountMinor: budgetAmount.optional(),
+    schedule: expectedItemSchedule.optional(),
+    startsOn: dayField('startsOn').optional(),
+    endsOn: dayField('endsOn').nullable().optional(),
+    categoryId: z.uuid('categoryId must be a category ID.').nullable().optional(),
+    matchMerchant: expectedItemMerchant.nullable().optional(),
+    status: z
+      .enum(EXPECTED_ITEM_STATUSES, 'status must be suggested, confirmed or dismissed.')
+      .optional(),
+  })
+  .refine((body) => Object.values(body).some((value) => value !== undefined), {
+    message: 'Send at least one field to change.',
+  })
+  .refine((body) => !body.startsOn || !body.endsOn || body.endsOn >= body.startsOn, {
+    message: EXPECTED_ITEM_PERIOD_INVALID_MESSAGE,
+    path: ['endsOn'],
+  })
+
+/**
+ * The validated expected item update.
+ */
+export type UpdateExpectedItemInput = z.output<typeof updateExpectedItemSchema>

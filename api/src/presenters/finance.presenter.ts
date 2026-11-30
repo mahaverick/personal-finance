@@ -5,6 +5,7 @@
 import type { FinanceAccount } from '@/database/models/finance-account.model'
 import type { FinanceBudget } from '@/database/models/finance-budget.model'
 import type { FinanceCategory } from '@/database/models/finance-category.model'
+import type { FinanceExpectedItem } from '@/database/models/finance-expected-item.model'
 import type { FinanceMember } from '@/database/models/finance-member.model'
 import type { FinanceRule } from '@/database/models/finance-rule.model'
 import type { FinanceSpendTarget } from '@/database/models/finance-spend-target.model'
@@ -307,6 +308,51 @@ export function presentFinanceSpendTarget(row: FinanceSpendTarget): FinanceSpend
     startsOn: row.startsOn,
     endsOn: row.endsOn,
     excludedCategoryIds: row.excludedCategoryIds,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  }
+}
+
+/**
+ * An expected item as the API shows it after a write, without the names and
+ * next day the list adds.
+ */
+export interface FinanceExpectedItemView {
+  id: string
+  accountId: string
+  name: string
+  direction: FinanceExpectedItem['direction']
+  amountMinor: number
+  schedule: FinanceExpectedItem['schedule']
+  startsOn: string
+  endsOn: string | null
+  categoryId: string | null
+  matchMerchant: string | null
+  source: FinanceExpectedItem['source']
+  status: FinanceExpectedItem['status']
+  createdAt: string
+  updatedAt: string
+}
+
+/**
+ * Present an expected item.
+ * @param row - The row.
+ * @returns The view.
+ */
+export function presentFinanceExpectedItem(row: FinanceExpectedItem): FinanceExpectedItemView {
+  return {
+    id: row.id,
+    accountId: row.accountId,
+    name: row.name,
+    direction: row.direction,
+    amountMinor: row.amountMinor,
+    schedule: row.schedule,
+    startsOn: row.startsOn,
+    endsOn: row.endsOn,
+    categoryId: row.categoryId,
+    matchMerchant: row.matchMerchant,
+    source: row.source,
+    status: row.status,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }
