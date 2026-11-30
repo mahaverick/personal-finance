@@ -13,6 +13,7 @@
  * spending bar, since only a transfer-flagged line takes one otherwise.
  */
 import { sql } from 'drizzle-orm'
+import { baseLinesCte, SPEND_EXPRESSION } from '@/repositories/finance-spend.sql'
 import { db, type DbExecutor } from '@/services/database.service'
 
 /**
@@ -105,30 +106,10 @@ export class FinanceSummaryRepository {
     executor: DbExecutor = db
   ): Promise<SummaryFigures> {
     const [row] = await executor.execute<{ summary: SummaryFigures }>(sql`
-      with base as (
-        select t.account_id, t.member_id, t.category_id, t.merchant, t.posted_on, t.direction,
-          t.amount_minor, t.flags,
-          case when t.category_source = 'user' or c.kind = 'transfer' then c.kind end as user_kind
-        from finance_transactions t
-        join finance_accounts a
-          on a.tenant_id = t.tenant_id and a.id = t.account_id and a.deleted_at is null
-        left join finance_categories c on c.tenant_id = t.tenant_id and c.id = t.category_id
-        where t.tenant_id = ${tenantId}
-          and t.posted_on between ${from}::date and ${to}::date
-      ),
+      with base as (${baseLinesCte(tenantId, from, to)}),
       bucketed as (
         select *,
-          case
-            when user_kind = 'transfer' then 0
-            when user_kind = 'spend' and direction = 'debit' then amount_minor
-            when user_kind = 'spend' and 'refund' = any(flags) then -amount_minor
-            when user_kind = 'spend' then 0
-            when user_kind = 'income' and direction = 'credit' then 0
-            when flags && array['transfer', 'card_payment']::text[] then 0
-            when direction = 'debit' then amount_minor
-            when 'refund' = any(flags) then -amount_minor
-            else 0
-          end as spend,
+          ${SPEND_EXPRESSION} as spend,
           case
             when user_kind = 'transfer' then 0
             when user_kind = 'income' and direction = 'credit' then amount_minor
