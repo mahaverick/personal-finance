@@ -171,7 +171,7 @@ export type ResendAction = 'sign_in_link' | 'invitation'
  * in `Url` or `Token` (`SECRET_VARIABLE_PATTERN`, email.constants.ts).
  */
 type SecretKey<T> = {
-  [K in keyof T]: K extends `${string}Url` | `${string}Token` ? K : never
+  [K in keyof T]-?: K extends `${string}Url` | `${string}Token` ? K : never
 }[keyof T]
 
 /**

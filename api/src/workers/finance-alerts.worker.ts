@@ -1,6 +1,6 @@
 /**
- * @file The Worker for the "finance-alerts" queue: runs the daily card-bill
- * alert run that finance-alerts.job.ts schedules, one job at a time, since
+ * @file The Worker for the "finance-alerts" queue: runs the daily card-bill and
+ * budget alert run that finance-alerts.job.ts schedules, one job at a time, since
  * two runs at once would race for the same dedupe keys.
  */
 import { UnrecoverableError, Worker, type Job } from 'bullmq'
@@ -10,6 +10,7 @@ import {
   recordPermanentFailure,
   reportFinalJobFailure,
 } from '@/jobs/job-failure.job'
+import { runBudgetAlerts } from '@/services/finance/budget-alert.service'
 import { runCardAlerts } from '@/services/finance/card-alert.service'
 import { logger } from '@/services/logger.service'
 import { getQueueConnection } from '@/services/queue.service'
@@ -19,15 +20,29 @@ import { redisKey } from '@/services/redis.service'
  * Process one finance-alerts job.
  * @param job - The job; only its name is read.
  * @returns Resolves once every household has been evaluated.
- * @throws {Error} When a household could not be evaluated or its notices queued, so BullMQ retries.
+ * @throws {Error} When a card or budget household could not be evaluated or its notices queued, so BullMQ retries.
  * @throws {UnrecoverableError} For a job name this worker has no handler for.
  */
 async function processFinanceAlertsJob(job: Job): Promise<void> {
   if (job.name !== FINANCE_CARD_ALERTS_JOB) {
     throw new UnrecoverableError(`Unknown finance alerts job ${job.name}`)
   }
-  const run = await runCardAlerts(new Date())
-  logger.info('Card alerts evaluated', { households: run.households })
+  const now = new Date()
+  const failures: unknown[] = []
+  try {
+    const run = await runCardAlerts(now)
+    logger.info('Card alerts evaluated', { households: run.households })
+  } catch (error) {
+    failures.push(error)
+  }
+  try {
+    const run = await runBudgetAlerts(now)
+    logger.info('Budget alerts evaluated', { households: run.households })
+  } catch (error) {
+    failures.push(error)
+  }
+  for (const error of failures) logger.error('A finance alerts run failed', { error })
+  if (failures.length > 0) throw failures[0]
 }
 
 /**

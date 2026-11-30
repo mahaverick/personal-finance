@@ -202,6 +202,8 @@ describe('the household Overview page', () => {
   })
 
   it('changes the range from the period picker', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 10, 28, 12))
     const { summaryRequests } = mockHousehold()
     const user = userEvent.setup()
     renderAppAt('/tenants/acme/finance?from=2026-11-01&to=2026-11-30')

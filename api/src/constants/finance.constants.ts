@@ -583,12 +583,42 @@ export const RULE_DELETED_MESSAGE = 'Rule removed.'
  * the bill was not paid in full by its due date, the bill is more than the
  * paying account holds, and the bill is due within five days.
  */
-export const FINANCE_ALERT_KINDS = [
+const FINANCE_CARD_ALERT_KINDS = [
   'card_interest_charged',
   'card_partial_payment',
   'card_bill_exceeds_balance',
   'card_bill_due',
 ] as const
+
+/**
+ * The budget and spend-target alerts: a budget reached its warning
+ * percentage or its full amount in a month, a spend target is behind pace,
+ * and a spend target was reached.
+ */
+export const FINANCE_BUDGET_ALERT_KINDS = [
+  'budget_warning',
+  'budget_exceeded',
+  'spend_target_behind',
+  'spend_target_reached',
+] as const
+
+/**
+ * Every alert kind a `finance_alerts` row may carry.
+ */
+export const FINANCE_ALERT_KINDS = [
+  ...FINANCE_CARD_ALERT_KINDS,
+  ...FINANCE_BUDGET_ALERT_KINDS,
+] as const
+
+/**
+ * One of `FINANCE_CARD_ALERT_KINDS`.
+ */
+export type FinanceCardAlertKind = (typeof FINANCE_CARD_ALERT_KINDS)[number]
+
+/**
+ * One of `FINANCE_BUDGET_ALERT_KINDS`.
+ */
+export type FinanceBudgetAlertKind = (typeof FINANCE_BUDGET_ALERT_KINDS)[number]
 
 /**
  * One of `FINANCE_ALERT_KINDS`.
@@ -618,3 +648,78 @@ export const CARD_DUE_FALLBACK_DAYS = 20
  * one found later (a backfill) is in-app only.
  */
 export const PARTIAL_PAYMENT_EMAIL_DAYS = 10
+
+/**
+ * The 409 code for a second live budget on the same category and person.
+ */
+export const BUDGET_EXISTS_CODE = 'BUDGET_EXISTS'
+
+/**
+ * The 409 message for a duplicate budget.
+ */
+export const BUDGET_EXISTS_MESSAGE =
+  'This household already has a budget for this category and person. Edit that one instead.'
+
+/**
+ * Shown when a budget's category is not a spend category of the household.
+ */
+export const BUDGET_CATEGORY_INVALID_MESSAGE = 'Choose a spending category from this household.'
+
+/**
+ * The warning percentage a budget starts with.
+ */
+export const BUDGET_DEFAULT_WARN_PCT = 80
+
+/**
+ * The household's accounts whose statements carry spending, which the
+ * budget's data-freshness check watches.
+ */
+export const BUDGET_SPEND_ACCOUNT_KINDS = ['savings', 'credit_card', 'prepaid'] as const
+
+/**
+ * Shown after a budget is saved.
+ */
+export const BUDGET_SAVED_MESSAGE = 'Budget saved.'
+
+/**
+ * The account kinds a spend target may be set on: a card's retention or
+ * fee-waiver criterion, or a savings account's.
+ */
+export const SPEND_TARGET_ACCOUNT_KINDS = ['credit_card', 'savings'] as const
+
+/**
+ * Shown when a spend target's account is not a live card or savings account of the household.
+ */
+export const SPEND_TARGET_ACCOUNT_INVALID_MESSAGE =
+  'Choose a credit card or savings account from this household.'
+
+/**
+ * Shown when a spend target excludes a category that is not the household's.
+ */
+export const SPEND_TARGET_CATEGORY_INVALID_MESSAGE =
+  'Choose categories from this household to leave out.'
+
+/**
+ * Shown when a spend target ends on or before the day it starts.
+ */
+export const SPEND_TARGET_PERIOD_INVALID_MESSAGE = 'endsOn must be after startsOn.'
+
+/**
+ * Most categories one spend target may leave out.
+ */
+export const SPEND_TARGET_EXCLUDED_MAX = 50
+
+/**
+ * Days in the window the recent monthly pace is read over.
+ */
+export const SPEND_TARGET_RECENT_DAYS = 90
+
+/**
+ * The longest spend target name, in characters.
+ */
+export const SPEND_TARGET_NAME_MAX_LENGTH = 80
+
+/**
+ * Shown after a spend target is saved.
+ */
+export const SPEND_TARGET_SAVED_MESSAGE = 'Spend target saved.'

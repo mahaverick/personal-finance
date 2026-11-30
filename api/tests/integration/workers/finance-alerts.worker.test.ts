@@ -8,6 +8,8 @@
  */
 import { afterAll, describe, expect, it, vi } from 'vite-plus/test'
 import { FINANCE_CARD_ALERTS_JOB } from '@/jobs/finance-alerts.job'
+import * as budgetAlerts from '@/services/finance/budget-alert.service'
+import * as cardAlerts from '@/services/finance/card-alert.service'
 import { logger } from '@/services/logger.service'
 import {
   addJob,
@@ -34,6 +36,30 @@ describe('finance-alerts.worker', () => {
     await expect(waitForJobSettled(worker, getFinanceAlertsQueue(), job.id)).resolves.toBe(
       'completed'
     )
+  })
+
+  it('logs every failed run before the job fails', async () => {
+    const loggerError = vi.spyOn(logger, 'error')
+    vi.spyOn(cardAlerts, 'runCardAlerts').mockRejectedValueOnce(new Error('card run down'))
+    vi.spyOn(budgetAlerts, 'runBudgetAlerts').mockRejectedValueOnce(new Error('budget run down'))
+    try {
+      const job = await addJob(
+        getFinanceAlertsQueue(),
+        FINANCE_CARD_ALERTS_JOB,
+        {},
+        { attempts: 1 }
+      )
+      if (!job.id) throw new Error('expected addJob to assign a job id')
+      await expect(waitForJobSettled(worker, getFinanceAlertsQueue(), job.id)).resolves.toBe(
+        'failed'
+      )
+      const messages = loggerError.mock.calls
+        .filter(([message]) => message === 'A finance alerts run failed')
+        .map(([, meta]) => (meta as { error: Error }).error.message)
+      expect(messages).toEqual(['card run down', 'budget run down'])
+    } finally {
+      vi.restoreAllMocks()
+    }
   })
 
   it('logs an unknown job name as a permanent failure on its first attempt', async () => {

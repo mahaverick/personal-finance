@@ -51,9 +51,11 @@ import {
 import { testClientSettings } from '../../tests/fixtures/client-settings'
 import {
   FINANCE_ACCOUNTS,
+  FINANCE_BUDGETS,
   FINANCE_CATEGORIES,
   FINANCE_MEMBERS,
   FINANCE_HOLDINGS_EMPTY,
+  FINANCE_SPEND_TARGETS,
   FINANCE_SUMMARY,
   FINANCE_TRANSACTIONS,
   STATEMENT_IDS,
@@ -1363,6 +1365,15 @@ const worker = setupWorker(
   ),
   http.get('/api/v1/tenants/:slug/finance/settings', () =>
     ok({ aiCategorisationEnabled: false }, 'Finance settings retrieved.')
+  ),
+  http.get('/api/v1/tenants/:slug/finance/budgets/average', () =>
+    ok({ threeMonthAverageMinor: 725000 }, 'Average retrieved.')
+  ),
+  http.get('/api/v1/tenants/:slug/finance/budgets', () =>
+    ok(FINANCE_BUDGETS, 'Budgets retrieved.')
+  ),
+  http.get('/api/v1/tenants/:slug/finance/spend-targets', () =>
+    ok(FINANCE_SPEND_TARGETS, 'Spend targets retrieved.')
   ),
   http.get('/api/v1/tenants/:slug/finance/holdings', () =>
     ok(FINANCE_HOLDINGS_EMPTY, 'Holdings retrieved.')

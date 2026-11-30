@@ -132,8 +132,14 @@ import { build } from 'vite'
  * query, and the ICICI card and Zerodha holdings formats in the finance
  * constants. The page itself (`_slug.finance.holdings-*.js`) is only in the
  * lazy import map; no page, table or upload module joined the first visit.
+ * 2026-11-30: 606,500 -> 607,300 (measured 607,218). The Budgets page: the
+ * `/finance/budgets` route entry with its preload-map names and its `month`
+ * search schema, and the stream's key file now naming the budgets and spend
+ * targets queries. The page, its sheets, forms and queries
+ * (`_slug.finance.budgets-*.js`) stay in the lazy import map; no page, form
+ * or query module joined the first visit.
  */
-const ENTRY_BUDGET_BYTES = 606_500
+const ENTRY_BUDGET_BYTES = 607_300
 
 /**
  * A module inside one of the devtools packages, by its node_modules path. Module

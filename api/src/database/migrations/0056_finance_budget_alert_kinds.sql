@@ -1,0 +1,2 @@
+ALTER TABLE "finance_alerts" DROP CONSTRAINT "finance_alerts_kind_check";--> statement-breakpoint
+ALTER TABLE "finance_alerts" ADD CONSTRAINT "finance_alerts_kind_check" CHECK ("finance_alerts"."kind" in ('card_interest_charged', 'card_partial_payment', 'card_bill_exceeds_balance', 'card_bill_due', 'budget_warning', 'budget_exceeded', 'spend_target_behind', 'spend_target_reached'));

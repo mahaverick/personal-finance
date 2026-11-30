@@ -130,6 +130,16 @@ export const NOT_FOUND = {
     message:
       "This household has no rule with that ID. Refresh the page to see the household's rules.",
   },
+  financeBudget: {
+    code: 'finance_budget_not_found',
+    message:
+      "This household has no budget with that ID. Refresh the page to see the household's budgets.",
+  },
+  financeSpendTarget: {
+    code: 'finance_spend_target_not_found',
+    message:
+      "This household has no spend target with that ID. Refresh the page to see the household's targets.",
+  },
   financeStatement: {
     code: 'finance_statement_not_found',
     message:

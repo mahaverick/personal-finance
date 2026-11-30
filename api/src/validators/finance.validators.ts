@@ -6,6 +6,7 @@
  */
 import { z } from 'zod'
 import {
+  BUDGET_DEFAULT_WARN_PCT,
   FINANCE_ACCOUNT_KINDS,
   FINANCE_INSTITUTIONS,
   FINANCE_NAME_MAX_LENGTH,
@@ -17,6 +18,9 @@ import {
   FINANCE_STATEMENT_STATUSES,
   FINANCE_TRANSACTION_FLAGS,
   RULE_PATTERN_INVALID_MESSAGE,
+  SPEND_TARGET_EXCLUDED_MAX,
+  SPEND_TARGET_NAME_MAX_LENGTH,
+  SPEND_TARGET_PERIOD_INVALID_MESSAGE,
   RULE_NEEDS_CATEGORY_MESSAGE,
   RULE_TYPE_NOT_ALLOWED_MESSAGE,
   TRANSACTION_EDIT_EMPTY_MESSAGE,
@@ -43,14 +47,15 @@ export function normalizeStatementName(value: string): string {
 /**
  * A person's or account's name: trimmed, non-empty, bounded and free of control characters.
  * @param label - The field's name in its unsafe-text message.
+ * @param maxLength - The longest name, in characters.
  * @returns The field schema.
  */
-function nameField(label: string) {
+function nameField(label: string, maxLength: number = FINANCE_NAME_MAX_LENGTH) {
   return z
     .string()
     .trim()
     .min(1, 'Must not be empty.')
-    .max(FINANCE_NAME_MAX_LENGTH, `Must be at most ${FINANCE_NAME_MAX_LENGTH} characters.`)
+    .max(maxLength, `Must be at most ${maxLength} characters.`)
     .refine(safeText(), unsafeTextMessage(label))
 }
 
@@ -347,3 +352,152 @@ export const holdingsQuerySchema = z.strictObject({
  * A parsed holdings query.
  */
 export type HoldingsQuery = z.output<typeof holdingsQuerySchema>
+
+/**
+ * `GET /finance/budgets` query: the calendar month, `YYYY-MM`; the current
+ * month when absent.
+ */
+export const budgetsQuerySchema = z.strictObject({
+  month: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'month must be a month as YYYY-MM.')
+    .optional(),
+})
+
+/**
+ * `GET /finance/budgets/average` query: the category, the person (the
+ * household when absent) and the month a budget would start in (the current
+ * month when absent).
+ */
+export const budgetAverageQuerySchema = z.strictObject({
+  categoryId: z.uuid('categoryId must be a category ID.'),
+  memberId: z.uuid('memberId must be a person ID.').optional(),
+  month: budgetsQuerySchema.shape.month,
+})
+
+/**
+ * A parsed budget average query.
+ */
+export type BudgetAverageQuery = z.output<typeof budgetAverageQuerySchema>
+
+/**
+ * A budget's monthly amount in paise.
+ */
+const budgetAmount = z
+  .number('amountMinor must be a number of paise.')
+  .int('amountMinor must be a whole number of paise.')
+  .positive('amountMinor must be more than zero.')
+  .max(Number.MAX_SAFE_INTEGER, 'amountMinor is too large.')
+
+/**
+ * A budget's warning percentage, 1 to 99.
+ */
+const budgetWarnPct = z
+  .number('warnPct must be a number.')
+  .int('warnPct must be a whole number.')
+  .min(1, 'warnPct must be at least 1.')
+  .max(99, 'warnPct must be at most 99.')
+
+/**
+ * `POST /finance/budgets` body. Whether the category and person belong to the
+ * household is a database fact the service checks.
+ */
+export const createBudgetSchema = z.strictObject({
+  categoryId: z.uuid('categoryId must be a category ID.'),
+  memberId: z.uuid('memberId must be a person ID.').nullish(),
+  amountMinor: budgetAmount,
+  warnPct: budgetWarnPct.default(BUDGET_DEFAULT_WARN_PCT),
+})
+
+/**
+ * The validated budget create.
+ */
+export type CreateBudgetInput = z.output<typeof createBudgetSchema>
+
+/**
+ * `PATCH /finance/budgets/:id` body: the amount, the warning percentage, or both.
+ */
+export const updateBudgetSchema = z
+  .strictObject({
+    amountMinor: budgetAmount.optional(),
+    warnPct: budgetWarnPct.optional(),
+  })
+  .refine((body) => body.amountMinor !== undefined || body.warnPct !== undefined, {
+    message: 'Send amountMinor, warnPct or both.',
+  })
+
+/**
+ * The validated budget update.
+ */
+export type UpdateBudgetInput = z.output<typeof updateBudgetSchema>
+
+/**
+ * A calendar day, `YYYY-MM-DD`, that exists.
+ * @param label - The field's name in its messages.
+ * @returns The field schema.
+ */
+function dayField(label: string) {
+  return z
+    .string(`${label} must be a day as YYYY-MM-DD.`)
+    .regex(/^\d{4}-\d{2}-\d{2}$/, `${label} must be a day as YYYY-MM-DD.`)
+    .refine((value) => new Date(`${value}T00:00:00Z`).toISOString().startsWith(value), {
+      message: `${label} must be a day that exists.`,
+    })
+}
+
+/**
+ * The categories a spend target leaves out.
+ */
+const excludedCategoryIds = z
+  .array(z.uuid('Each excluded category must be a category ID.'))
+  .max(SPEND_TARGET_EXCLUDED_MAX, `Leave out at most ${SPEND_TARGET_EXCLUDED_MAX} categories.`)
+  .transform((ids) => [...new Set(ids)])
+
+/**
+ * `POST /finance/spend-targets` body. Whether the account and categories
+ * belong to the household is a database fact the service checks.
+ */
+export const createSpendTargetSchema = z
+  .strictObject({
+    accountId: z.uuid('accountId must be an account ID.'),
+    name: nameField('Name', SPEND_TARGET_NAME_MAX_LENGTH),
+    amountMinor: budgetAmount,
+    startsOn: dayField('startsOn'),
+    endsOn: dayField('endsOn'),
+    excludedCategoryIds: excludedCategoryIds.default([]),
+  })
+  .refine((body) => body.endsOn > body.startsOn, {
+    message: SPEND_TARGET_PERIOD_INVALID_MESSAGE,
+    path: ['endsOn'],
+  })
+
+/**
+ * The validated spend target create.
+ */
+export type CreateSpendTargetInput = z.output<typeof createSpendTargetSchema>
+
+/**
+ * `PATCH /finance/spend-targets/:id` body: any of the fields, at least one.
+ * The period is checked against the stored one when only one end is sent.
+ */
+export const updateSpendTargetSchema = z
+  .strictObject({
+    accountId: z.uuid('accountId must be an account ID.').optional(),
+    name: nameField('Name', SPEND_TARGET_NAME_MAX_LENGTH).optional(),
+    amountMinor: budgetAmount.optional(),
+    startsOn: dayField('startsOn').optional(),
+    endsOn: dayField('endsOn').optional(),
+    excludedCategoryIds: excludedCategoryIds.optional(),
+  })
+  .refine((body) => Object.values(body).some((value) => value !== undefined), {
+    message: 'Send at least one field to change.',
+  })
+  .refine((body) => !body.startsOn || !body.endsOn || body.endsOn > body.startsOn, {
+    message: SPEND_TARGET_PERIOD_INVALID_MESSAGE,
+    path: ['endsOn'],
+  })
+
+/**
+ * The validated spend target update.
+ */
+export type UpdateSpendTargetInput = z.output<typeof updateSpendTargetSchema>

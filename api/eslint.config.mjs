@@ -221,6 +221,11 @@ export default tseslint.config(
     rules: { 'sonarjs/super-linear-regex': 'off' },
   },
   {
+    // The shared spend rule is a SQL fragment module, named for what it holds, not a repository class.
+    files: ['src/repositories/finance-spend.sql.ts'],
+    rules: { 'check-file/filename-naming-convention': 'off' },
+  },
+  {
     // tracing.ts is a fixed-name entrypoint loaded by path with --import, not a module type.
     files: ['src/observability/**/*.ts'],
     rules: { 'check-file/filename-naming-convention': 'off' },

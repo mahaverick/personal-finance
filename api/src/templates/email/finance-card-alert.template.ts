@@ -35,6 +35,10 @@ export interface FinanceCardAlertVariables {
   lead: string
   nextStep: string
   appName: string
+  /**
+   * The mail's closing line; "Open <app> to see the statement." when absent.
+   */
+  closing?: string
 }
 
 /**
@@ -195,7 +199,7 @@ export function renderFinanceCardAlertTemplate(
   )
 
   const subject = title
-  const open = `Open ${appName} to see the statement.`
+  const open = variables.closing ?? `Open ${appName} to see the statement.`
 
   const text = [
     `Hi ${firstName},`,
