@@ -138,8 +138,15 @@ import { build } from 'vite'
  * targets queries. The page, its sheets, forms and queries
  * (`_slug.finance.budgets-*.js`) stay in the lazy import map; no page, form
  * or query module joined the first visit.
+ * 2026-12-01: 607,300 -> 609,700 (measured 609,612). The Planning page: the
+ * `/finance/planning` route entry with its preload-map names and its
+ * `everyday` search schema, the Planning link in the finance tabs, and the
+ * stream's key file now naming the forecast and expected items queries. The
+ * page, its chart (recharts), sheet, forms and queries
+ * (`_slug.finance.planning-*.js`) stay in the lazy import map; no page, chart,
+ * form or query module joined the first visit.
  */
-const ENTRY_BUDGET_BYTES = 607_300
+const ENTRY_BUDGET_BYTES = 609_700
 
 /**
  * A module inside one of the devtools packages, by its node_modules path. Module

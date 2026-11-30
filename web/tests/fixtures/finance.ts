@@ -4,12 +4,16 @@
  */
 import type {
   BudgetsOverview,
+  ExpectedItem,
   FinanceAccount,
   FinanceCategory,
   FinanceMember,
   FinanceStatement,
   FinanceSummary,
   FinanceTransaction,
+  Forecast,
+  ForecastDay,
+  ForecastEvent,
   HoldingsView,
   SpendTargetsView,
 } from '@/types/finance.types'
@@ -334,3 +338,132 @@ export const FINANCE_SPEND_TARGETS: SpendTargetsView = {
     },
   ],
 }
+
+/** The day `count` days after `day`, both `YYYY-MM-DD`. */
+function dayAfter(day: string, count: number): string {
+  const moved = new Date(`${day}T00:00:00Z`)
+  moved.setUTCDate(moved.getUTCDate() + count)
+  return moved.toISOString().slice(0, 10)
+}
+
+/**
+ * The Salary account's forecast as the API answers on 30 Nov 2026 with the
+ * last statement on 20 Nov: ₹1,20,000 then, rent out on 5 Dec, an estimated
+ * card bill on 5 Jan, everyday spending of ₹2,000 a day (the stretch up to
+ * today is estimated). With everyday spending the bill leaves the account
+ * below zero; without it the account stays positive. Built by the same rules
+ * as the engine, so the series, the events and the warning agree.
+ */
+function salaryForecast(): Forecast['accounts'][number] {
+  const startOn = '2026-11-20'
+  const startBalanceMinor = 12000000
+  const everydayDailyMinor = 200000
+  const planned: Omit<ForecastEvent, 'balanceAfterMinor'>[] = [
+    {
+      on: '2026-12-05',
+      kind: 'expected',
+      name: 'TEST RENT',
+      itemId: '86000000-0000-4000-8000-000000000001',
+      cardAccountId: null,
+      direction: 'outflow',
+      amountMinor: 2500000,
+    },
+    {
+      on: '2027-01-05',
+      kind: 'card_bill_estimate',
+      name: 'Shopping card bill',
+      itemId: null,
+      cardAccountId: ACCOUNT_CARD_ID,
+      direction: 'outflow',
+      amountMinor: 4200000,
+    },
+  ]
+  const days: ForecastDay[] = []
+  const events: ForecastEvent[] = []
+  let withEveryday = startBalanceMinor
+  let without = startBalanceMinor
+  for (let index = 0; index <= 90; index += 1) {
+    const on = dayAfter(startOn, index)
+    for (const event of planned.filter((candidate) => candidate.on === on)) {
+      withEveryday -= event.amountMinor
+      without -= event.amountMinor
+      events.push({ ...event, balanceAfterMinor: withEveryday })
+    }
+    if (index > 0) withEveryday -= everydayDailyMinor
+    days.push({ on, balanceMinor: withEveryday, balanceWithoutEverydayMinor: without })
+  }
+  const lowest = days.reduce((low, day) => (day.balanceMinor < low.balanceMinor ? day : low))
+  const bill = events[1]!
+  return {
+    accountId: ACCOUNT_SAVINGS_ID,
+    name: 'Salary account',
+    startBalanceMinor,
+    startOn,
+    lowestMinor: lowest.balanceMinor,
+    lowestOn: lowest.on,
+    endMinor: days.at(-1)!.balanceMinor,
+    everydayDailyMinor,
+    days,
+    events,
+    warnings: [
+      {
+        kind: 'card_bill_not_covered',
+        on: bill.on,
+        amountMinor: bill.balanceAfterMinor,
+        cardAccountId: ACCOUNT_CARD_ID,
+      },
+    ],
+  }
+}
+
+/** `GET /finance/forecast`: one account with a bill it cannot cover, one card with no paying account. */
+export const FINANCE_FORECAST: Forecast = {
+  today: '2026-11-30',
+  accounts: [salaryForecast()],
+  unlinkedCards: [
+    {
+      accountId: '81000000-0000-4000-8000-000000000009',
+      name: 'Spare card',
+      reason: 'no_paying_account',
+    },
+  ],
+  stale: [],
+}
+
+/** `GET /finance/expected-items`: a confirmed rent, a detected gym that waits for a person. */
+export const FINANCE_EXPECTED_ITEMS: ExpectedItem[] = [
+  {
+    id: '86000000-0000-4000-8000-000000000001',
+    accountId: ACCOUNT_SAVINGS_ID,
+    accountName: 'Salary account',
+    name: 'TEST RENT',
+    direction: 'outflow',
+    amountMinor: 2500000,
+    schedule: { kind: 'monthly', day: 5 },
+    startsOn: '2026-01-01',
+    endsOn: null,
+    categoryId: null,
+    categoryName: null,
+    matchMerchant: null,
+    source: 'user',
+    status: 'confirmed',
+    nextOn: '2026-12-05',
+  },
+  {
+    id: '86000000-0000-4000-8000-000000000002',
+    accountId: ACCOUNT_SAVINGS_ID,
+    accountName: 'Salary account',
+    name: 'FAKESHOP GYM',
+    direction: 'outflow',
+    amountMinor: 150000,
+    schedule: { kind: 'monthly', day: 3 },
+    startsOn: '2026-12-03',
+    endsOn: null,
+    categoryId: null,
+    categoryName: null,
+    matchMerchant: 'FAKESHOP GYM',
+    source: 'detected',
+    status: 'suggested',
+    nextOn: '2026-12-03',
+  },
+]
