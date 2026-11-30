@@ -71,6 +71,36 @@ def test_external_entity_not_resolved(tmp_path) -> None:
     assert code_of(rewrite(data, "xl/worksheets/sheet1.xml", evil)) == "unsupported_format"
 
 
+def test_internal_entity_refused() -> None:
+    # The stdlib parser would expand an internal entity; defusedxml refuses any DTD entity.
+    data = simple()
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        sheet = z.read("xl/worksheets/sheet1.xml")
+    body = sheet.split(b"?>", 1)[-1]
+    cell = b'<c r="A1" t="inlineStr"><is><t>&e;</t></is></c>'
+    body = body.replace(b"<sheetData>", b'<sheetData><row r="1">' + cell + b"</row>", 1)
+    evil = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e "zz">]>' + body
+    assert code_of(rewrite(data, "xl/worksheets/sheet1.xml", evil)) == "unsupported_format"
+
+
+def test_internal_entity_would_expand_without_defusedxml(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Control: the same file opens (entity expanded) when openpyxl is not on defusedxml,
+    # so the refusal above is defusedxml's doing.
+    import xml.etree.ElementTree as ET
+    import openpyxl.reader.excel
+    import openpyxl.worksheet._reader as wr
+    data = simple()
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        sheet = z.read("xl/worksheets/sheet1.xml")
+    body = sheet.split(b"?>", 1)[-1]
+    cell = b'<c r="A1" t="inlineStr"><is><t>&e;</t></is></c>'
+    body = body.replace(b"<sheetData>", b'<sheetData><row r="1">' + cell + b"</row>", 1)
+    evil = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e "zz">]>' + body
+    monkeypatch.setattr(wr, "iterparse", ET.iterparse)
+    wb = open_xlsx(rewrite(data, "xl/worksheets/sheet1.xml", evil), "/unused")
+    assert wb.worksheets[0]["A1"].value == "zz"
+
+
 def test_rejects_far_right_cell_quickly() -> None:
     import time
     from openpyxl import load_workbook
@@ -81,3 +111,14 @@ def test_rejects_far_right_cell_quickly() -> None:
     t = time.monotonic()
     assert code_of(buf.getvalue()) == "file_too_large"
     assert time.monotonic() - t < 2
+
+
+def test_import_refuses_without_defusedxml(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib
+    import openpyxl.xml
+    import app.xlsx
+    monkeypatch.setattr(openpyxl.xml, "DEFUSEDXML", False)
+    with pytest.raises(RuntimeError, match="defusedxml"):
+        importlib.reload(app.xlsx)
+    monkeypatch.undo()
+    importlib.reload(app.xlsx)

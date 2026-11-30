@@ -25,3 +25,6 @@ def test_holdings_reconcile_and_match() -> None:
         assert got.invested_minor == E[key]["invested_minor"]
         assert got.present_minor == E[key]["present_minor"]
     assert r.reconciliation.ok
+    # Equity and MF rows go into one snapshot keyed by line_no: numbering must not collide.
+    nos = [h.line_no for h in r.holdings]
+    assert nos == list(range(1, len(nos) + 1))

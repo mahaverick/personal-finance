@@ -62,3 +62,19 @@ def simple(**kw: Any) -> bytes:
     """One equity row (10 @ 100, close 110, pnl 100) and one MF row, summaries exact."""
     return build([eq("TESTCO", 10, 100, 110, 100)], [mf("TESTFUND", 100, 10, 12, 200)],
                  (1000, 1100, 100), (1000, 1200, 200), **kw)
+
+
+def equity_chartsheet() -> bytes:
+    """A workbook whose "Equity" is a chartsheet (no cells), beside a "Mutual Funds" sheet."""
+    from openpyxl.chart import BarChart, Reference
+    wb = Workbook()
+    wb.remove(wb.active)
+    data = wb.create_sheet("Mutual Funds")
+    data["A1"], data["A2"] = 1, 2
+    cs = wb.create_chartsheet("Equity")
+    chart = BarChart()
+    chart.add_data(Reference(data, min_col=1, min_row=1, max_row=2))
+    cs.add_chart(chart)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

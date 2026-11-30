@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 from app.errors import ParseError
 from app.formats import zerodha_holdings as z
 from app.xlsx import open_xlsx
-from xlsx_fixtures import build, eq, mf, simple
+from xlsx_fixtures import build, eq, equity_chartsheet, mf, simple
 
 
 def wb_of(data: bytes):
@@ -42,7 +42,7 @@ def test_columns_by_header_with_offset() -> None:
         m = r.holdings[1]
         assert (m.asset_class, m.sector, m.instrument_type) == ("mutual_fund", None, "Equity - TEST")
         assert m.quantity_long_term is None
-        assert m.line_no == 24
+        assert [h.line_no for h in r.holdings] == [1, 2]
     assert r.summary.total.invested_minor == 200000
 
 
@@ -166,3 +166,22 @@ def test_rows_materialised_once_per_sheet(monkeypatch: pytest.MonkeyPatch) -> No
     assert z.detect(wb)
     z.parse(wb)
     assert calls == 1
+
+
+def test_line_numbers_unique_across_sheets() -> None:
+    # Equity and MF rows sit on the same sheet rows; the snapshot needs one numbering.
+    r = z.parse(wb_of(build(
+        [eq("TESTCO", 10, 100, 110, 100), eq("TESTCO2", 10, 100, 110, 100, isin="INE000000002")],
+        [mf("TESTFUND", 100, 10, 12, 200), mf("TESTFUND2", 100, 10, 12, 200, isin="INF000000002")],
+        (2000, 2200, 200), (2000, 2400, 400))))
+    assert [h.asset_class for h in r.holdings] == ["equity", "equity", "mutual_fund", "mutual_fund"]
+    nos = [h.line_no for h in r.holdings]
+    assert nos == sorted(set(nos)) and len(set(nos)) == 4
+
+
+def test_chartsheet_named_equity_is_not_detected() -> None:
+    wb = wb_of(equity_chartsheet())
+    assert not z.detect(wb)
+    with pytest.raises(ParseError) as e:
+        z.parse(wb)
+    assert e.value.code == "unsupported_format"

@@ -1,6 +1,6 @@
 import base64
 
-from xlsx_fixtures import simple
+from xlsx_fixtures import equity_chartsheet, simple
 
 
 def post(client, data: bytes, password=None, expected_format=None):
@@ -120,4 +120,9 @@ def test_unknown_bytes_unsupported(client) -> None:
 
 def test_pk_prefix_garbage_unsupported(client) -> None:
     r = post(client, b"PK\x03\x04 garbage")
+    assert r.status_code == 422 and r.json() == {"error": "unsupported_format"}
+
+
+def test_equity_chartsheet_unsupported_not_crash(client) -> None:
+    r = post(client, equity_chartsheet())
     assert r.status_code == 422 and r.json() == {"error": "unsupported_format"}

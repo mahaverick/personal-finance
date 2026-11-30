@@ -67,10 +67,19 @@ def _find(rows: list[list[Any]], pred) -> tuple[int, int] | None:  # type: ignor
     return None
 
 
+def _worksheet(wb: Workbook, name: str) -> Worksheet | None:
+    """The named sheet if it is a real worksheet (a chartsheet has no cells)."""
+    if name not in wb.sheetnames:
+        return None
+    ws = wb[name]
+    return ws if isinstance(ws, Worksheet) else None
+
+
 def detect(wb: Workbook) -> bool:
-    if EQUITY not in wb.sheetnames or MUTUAL_FUNDS not in wb.sheetnames:
+    eq_ws, mf_ws = _worksheet(wb, EQUITY), _worksheet(wb, MUTUAL_FUNDS)
+    if eq_ws is None or mf_ws is None:
         return False
-    rows = _cells(wb[EQUITY])
+    rows = _cells(eq_ws)
     return _find(rows, lambda t: t == "Client ID") is not None and _find(
         rows, lambda t: _AS_ON.search(t) is not None
     ) is not None
@@ -188,7 +197,8 @@ class _Row:
         )
 
 
-def _read_rows(ws: Worksheet, sheet_cls: str, rows: list[list[Any]]) -> list[_Row]:
+def _read_rows(sheet_cls: str, rows: list[list[Any]], first_line: int) -> list[_Row]:
+    """Data rows numbered from `first_line`, so line_no is unique across both sheets."""
     head = _find(rows, lambda t: t == "Symbol")
     if head is None:
         raise _fail()
@@ -206,7 +216,7 @@ def _read_rows(ws: Worksheet, sheet_cls: str, rows: list[list[Any]]) -> list[_Ro
         if all(v is None or _text(v) == "" for v in r):
             continue
         cells = {k: (r[j] if j < len(r) else None) for k, j in use.items()}
-        out.append(_Row(sheet_cls, i + 1, cells))
+        out.append(_Row(sheet_cls, first_line + len(out), cells))
     return out
 
 
@@ -239,23 +249,27 @@ def _ok(checks: list[Check], tols: dict[str, int]) -> bool:
 
 
 def parse(wb: Workbook) -> HoldingsResult:
-    if not detect(wb) or MUTUAL_FUNDS not in wb.sheetnames:
+    if not detect(wb):
         raise _fail()
-    raw = {n: _cells(wb[n]) for n in (EQUITY, MUTUAL_FUNDS)}
+    sheets = {n: _worksheet(wb, n) for n in (EQUITY, MUTUAL_FUNDS)}
+    raw = {n: _cells(ws) for n, ws in sheets.items() if ws is not None}
     (ref, as_of), (ref2, as_of2) = _meta(raw[EQUITY]), _meta(raw[MUTUAL_FUNDS])
     if (ref, as_of) != (ref2, as_of2):
         raise _fail()
-    eq_rows = _read_rows(wb[EQUITY], "equity", raw[EQUITY])
-    mf_rows = _read_rows(wb[MUTUAL_FUNDS], "mutual_fund", raw[MUTUAL_FUNDS])
+    # One running line number across both sheets (equity first): the API stores
+    # them in a single snapshot keyed by line_no.
+    eq_rows = _read_rows("equity", raw[EQUITY], 1)
+    mf_rows = _read_rows("mutual_fund", raw[MUTUAL_FUNDS], len(eq_rows) + 1)
     eq_sum, mf_sum = _summary(raw[EQUITY]), _summary(raw[MUTUAL_FUNDS])
     classes = {"equity": (eq_rows, eq_sum), "mutual_fund": (mf_rows, mf_sum)}
     tols = {"equity": _tolerance(len(eq_rows)), "mutual_fund": _tolerance(len(mf_rows))}
     tols["combined"] = tols["equity"] + tols["mutual_fund"]
 
     combined: AssetSummary | None = None
-    if COMBINED in wb.sheetnames:
+    combined_ws = _worksheet(wb, COMBINED)
+    if combined_ws is not None:
         try:
-            combined = _summary(_cells(wb[COMBINED]))
+            combined = _summary(_cells(combined_ws))
         except ParseError:
             combined = None
 

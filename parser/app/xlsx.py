@@ -2,7 +2,7 @@
 
 The zip limits are read from the central directory before openpyxl loads
 anything. openpyxl parses its XML with defusedxml when that is installed, so
-DOCTYPE entities are refused rather than resolved; that is asserted at import.
+DOCTYPE entities are refused rather than resolved; that is checked at import.
 Nothing here logs or echoes file content.
 """
 
@@ -17,7 +17,9 @@ from app import config
 from app.errors import ParseError
 
 # A missing defusedxml would silently leave openpyxl on the stdlib parser.
-assert openpyxl.xml.DEFUSEDXML, "defusedxml must be installed"
+# An explicit check (not `assert`) so it holds under `python -O` too.
+if not openpyxl.xml.DEFUSEDXML:
+    raise RuntimeError("defusedxml must be installed")
 
 
 def _check_zip(data: bytes) -> None:
