@@ -96,7 +96,11 @@ describe('NotificationPreferenceRepository', () => {
           type !== 'finance_card_interest_charged' &&
           type !== 'finance_card_partial_payment' &&
           type !== 'finance_card_bill_exceeds_balance' &&
-          type !== 'finance_card_bill_due'
+          type !== 'finance_card_bill_due' &&
+          type !== 'finance_budget_warning' &&
+          type !== 'finance_budget_exceeded' &&
+          type !== 'finance_spend_target_behind' &&
+          type !== 'finance_spend_target_reached'
       )
     )('refuses emailEnabled false for %s with a 400 and writes nothing', async (type) => {
       const userId = await createUser()

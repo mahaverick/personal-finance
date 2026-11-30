@@ -28,7 +28,10 @@
  * card statement charged interest, a bill was not paid in full, a bill is
  * more than the paying account holds, or a bill is due within five days;
  * they carry their email unless the statement was already past due when it
- * was read. Every type
+ * was read. The four budget and spend-target types go to every member when a
+ * budget reaches its warning percentage or its amount in a month, a spend
+ * target falls behind pace, or it is reached; the warning and the reached
+ * notice are in-app only. Every type
  * starts with both channels on: a user's preference row only turns one off.
  */
 export const NOTIFICATION_TYPES = [
@@ -48,6 +51,10 @@ export const NOTIFICATION_TYPES = [
   'finance_card_partial_payment',
   'finance_card_bill_exceeds_balance',
   'finance_card_bill_due',
+  'finance_budget_warning',
+  'finance_budget_exceeded',
+  'finance_spend_target_behind',
+  'finance_spend_target_reached',
 ] as const
 
 /**

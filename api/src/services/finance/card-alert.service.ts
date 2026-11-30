@@ -30,7 +30,9 @@ import {
   CARD_DUE_FALLBACK_DAYS,
   FINANCE_ALERT_TIME_ZONE,
   PARTIAL_PAYMENT_EMAIL_DAYS,
+  FINANCE_BUDGET_ALERT_KINDS,
   type FinanceAlertKind,
+  type FinanceCardAlertKind,
 } from '@/constants/finance.constants'
 import type { NotificationType } from '@/constants/notification.constants'
 import type { FinanceAlert, NewFinanceAlert } from '@/database/models/finance-alert.model'
@@ -44,8 +46,13 @@ import { withTransaction } from '@/services/database.service'
 import { appNameFor, MISSING_FIRST_NAME_FALLBACK } from '@/services/frontend-links.service'
 import { logger } from '@/services/logger.service'
 import {
+  budgetAlertCopy,
+  type BudgetAlertFacts,
+} from '@/templates/email/finance-budget-alert.template'
+import {
   cardAlertCopy,
   FINANCE_CARD_ALERT_TEMPLATE_KEY,
+  type CardAlertCopy,
   type CardAlertFacts,
 } from '@/templates/email/finance-card-alert.template'
 
@@ -57,7 +64,7 @@ const DAY_MS = 86_400_000
 /**
  * The prefix of each alert's dedupe key, followed by the statement id.
  */
-const KEY_PREFIXES: Record<FinanceAlertKind, string> = {
+const KEY_PREFIXES: Record<FinanceCardAlertKind, string> = {
   card_interest_charged: 'interest',
   card_partial_payment: 'partial',
   card_bill_exceeds_balance: 'shortfall',
@@ -72,6 +79,10 @@ const NOTIFICATION_TYPE_OF: Record<FinanceAlertKind, NotificationType> = {
   card_partial_payment: 'finance_card_partial_payment',
   card_bill_exceeds_balance: 'finance_card_bill_exceeds_balance',
   card_bill_due: 'finance_card_bill_due',
+  budget_warning: 'finance_budget_warning',
+  budget_exceeded: 'finance_budget_exceeded',
+  spend_target_behind: 'finance_spend_target_behind',
+  spend_target_reached: 'finance_spend_target_reached',
 }
 
 /**
@@ -108,7 +119,7 @@ export interface CardAlertEvaluation {
  */
 interface EvaluationScope {
   statementId: string
-  kinds: readonly FinanceAlertKind[]
+  kinds: readonly FinanceCardAlertKind[]
 }
 
 /**
@@ -193,7 +204,7 @@ function dueDateIn(summary: Record<string, unknown>): string | null {
  * An alert about to be recorded.
  */
 interface Candidate {
-  kind: FinanceAlertKind
+  kind: FinanceCardAlertKind
   statement: CardStatementRow
   facts: CardAlertFacts
   isEmailed: boolean
@@ -251,7 +262,7 @@ async function decide(
   /**
    * Whether an alert of this kind for this statement is still to decide.
    */
-  const isOpen = (kind: FinanceAlertKind, statement: CardStatementRow): boolean =>
+  const isOpen = (kind: FinanceCardAlertKind, statement: CardStatementRow): boolean =>
     (scope === undefined || scope.kinds.includes(kind)) &&
     !keys.has(`${KEY_PREFIXES[kind]}:${statement.id}`)
 
@@ -370,13 +381,17 @@ async function record(tenantId: string, candidates: Candidate[]): Promise<number
 }
 
 /**
- * The figures an alert row holds, as its notice states them.
+ * The words of an alert row, from the figures it holds: a card alert's or a
+ * budget alert's.
  * @param row - The alert.
- * @returns The facts.
+ * @returns Its title, lead and next step.
  */
-function factsOf(row: FinanceAlert): CardAlertFacts {
-  // The row's details are the facts `record` wrote for this kind.
-  return { ...row.details, kind: row.kind } as CardAlertFacts
+function copyOf(row: FinanceAlert): CardAlertCopy {
+  // The row's details are the facts the evaluation wrote for this kind.
+  const facts = { ...row.details, kind: row.kind }
+  return (FINANCE_BUDGET_ALERT_KINDS as readonly FinanceAlertKind[]).includes(row.kind)
+    ? budgetAlertCopy(facts as BudgetAlertFacts)
+    : cardAlertCopy(facts as CardAlertFacts)
 }
 
 /**
@@ -388,7 +403,7 @@ function factsOf(row: FinanceAlert): CardAlertFacts {
  * @param now - The evaluation's instant.
  * @returns How many alerts are still unsent.
  */
-async function sendPending(tenantId: string, now: Date): Promise<number> {
+export async function sendPending(tenantId: string, now: Date): Promise<number> {
   const pending = await alertRepository.listPending(tenantId)
   if (pending.length === 0) return 0
   const members = await membershipRepository.listByTenant(tenantId)
@@ -397,7 +412,7 @@ async function sendPending(tenantId: string, now: Date): Promise<number> {
   let unsent = 0
   for (const row of pending) {
     try {
-      const copy = cardAlertCopy(factsOf(row))
+      const copy = copyOf(row)
       for (const user of recipients) {
         const dedupeKey = `finance-alert-${row.id}-${user.id}`
         await addNotificationJob(
@@ -434,7 +449,7 @@ async function sendPending(tenantId: string, now: Date): Promise<number> {
       await alertRepository.markNotified(tenantId, row.id, now)
     } catch (error) {
       unsent += 1
-      logger.error('A card alert could not be queued', { error, tenantId, alertId: row.id })
+      logger.error('An alert could not be queued', { error, tenantId, alertId: row.id })
     }
   }
   return unsent

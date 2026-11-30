@@ -393,6 +393,13 @@
       "when": 1796056547192,
       "tag": "0055_finance_budgets_targets",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796058710080,
+      "tag": "0056_finance_budget_alert_kinds",
+      "breakpoints": true
     }
   ]
 }

@@ -1,8 +1,9 @@
 /**
  * @file The pass that follows a change to a household's transactions: match
  * transfers first, so their flags are set, then categorise, so a transfer
- * reads as one. Each step logs its own failure and never throws.
+ * reads as one, and then evaluate the budget and spend-target alerts. Each step logs its own failure and never throws.
  */
+import { evaluateBudgetAlertsQuietly } from '@/services/finance/budget-alert.service'
 import { categoriseTransactionsQuietly } from '@/services/finance/categorisation.service'
 import { matchTransfersQuietly } from '@/services/finance/transfer-matching.service'
 
@@ -20,4 +21,5 @@ export async function reconcileQuietly(
 ): Promise<void> {
   await matchTransfersQuietly(tenantId, transactionIds)
   await categoriseTransactionsQuietly(tenantId, transactionIds, options)
+  await evaluateBudgetAlertsQuietly(tenantId)
 }

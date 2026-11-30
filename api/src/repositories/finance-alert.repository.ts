@@ -130,6 +130,28 @@ export class FinanceAlertRepository {
   }
 
   /**
+   * The households the budget alerts visit: every live one with a live
+   * budget or spend target.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns The tenant ids.
+   */
+  async listTenantIdsWithBudgetsOrTargets(executor: DbExecutor = db): Promise<string[]> {
+    const rows = await executor.execute<{ tenantId: string }>(sql`
+      select b.tenant_id as "tenantId" from finance_budgets b
+      join tenants t on t.id = b.tenant_id and t.deleted_at is null
+      where b.deleted_at is null
+      union
+      select g.tenant_id as "tenantId" from finance_spend_targets g
+      join tenants t on t.id = g.tenant_id and t.deleted_at is null
+      where g.deleted_at is null
+      union
+      select f.tenant_id as "tenantId" from finance_alerts f
+      join tenants t on t.id = f.tenant_id and t.deleted_at is null
+      where f.notified_at is null and f.statement_id is null`)
+    return rows.map((row) => row.tenantId)
+  }
+
+  /**
    * The household's stored card statements of live cards that have a period
    * and a summary, with each card's name and the live account it is paid
    * from (null when unset or removed), oldest period first.

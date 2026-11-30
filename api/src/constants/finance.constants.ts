@@ -583,12 +583,42 @@ export const RULE_DELETED_MESSAGE = 'Rule removed.'
  * the bill was not paid in full by its due date, the bill is more than the
  * paying account holds, and the bill is due within five days.
  */
-export const FINANCE_ALERT_KINDS = [
+const FINANCE_CARD_ALERT_KINDS = [
   'card_interest_charged',
   'card_partial_payment',
   'card_bill_exceeds_balance',
   'card_bill_due',
 ] as const
+
+/**
+ * The budget and spend-target alerts: a budget reached its warning
+ * percentage or its full amount in a month, a spend target is behind pace,
+ * and a spend target was reached.
+ */
+export const FINANCE_BUDGET_ALERT_KINDS = [
+  'budget_warning',
+  'budget_exceeded',
+  'spend_target_behind',
+  'spend_target_reached',
+] as const
+
+/**
+ * Every alert kind a `finance_alerts` row may carry.
+ */
+export const FINANCE_ALERT_KINDS = [
+  ...FINANCE_CARD_ALERT_KINDS,
+  ...FINANCE_BUDGET_ALERT_KINDS,
+] as const
+
+/**
+ * One of `FINANCE_CARD_ALERT_KINDS`.
+ */
+export type FinanceCardAlertKind = (typeof FINANCE_CARD_ALERT_KINDS)[number]
+
+/**
+ * One of `FINANCE_BUDGET_ALERT_KINDS`.
+ */
+export type FinanceBudgetAlertKind = (typeof FINANCE_BUDGET_ALERT_KINDS)[number]
 
 /**
  * One of `FINANCE_ALERT_KINDS`.
