@@ -57,7 +57,8 @@ export function useFinanceCategories(slug: string) {
 
 /**
  * Edits one transaction. A new rule also recategorises other lines, so the
- * transactions and the summary are stale afterwards, settled or not.
+ * transactions, the summary, the budgets and the spend targets are stale
+ * afterwards, settled or not.
  * @param slug - The household.
  */
 export function useUpdateTransaction(slug: string) {
@@ -74,6 +75,9 @@ export function useUpdateTransaction(slug: string) {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: financeKeys.transactions(slug) }),
         queryClient.invalidateQueries({ queryKey: financeKeys.summary(slug) }),
+        // A re-categorised or re-assigned line moves budget and target spend.
+        queryClient.invalidateQueries({ queryKey: financeKeys.budgets(slug) }),
+        queryClient.invalidateQueries({ queryKey: financeKeys.spendTargets(slug) }),
       ]),
   })
 }
