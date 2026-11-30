@@ -429,6 +429,22 @@ describe('GET /finance/forecast', () => {
     expect(paid.events.filter((row) => row.kind === 'card_bill')).toEqual([])
   })
 
+  it('known_bill_is_the_latest_statement_only', async () => {
+    const h = await home()
+    await setBalance(h, '2027-02-01', 10_000_000)
+    // Both fall due after the balance date; the later total carries the earlier one.
+    await addCardStatement(h, '2027-02-01', 4_000_000, '2027-02-20')
+    await addCardStatement(h, '2027-03-01', 7_000_000, '2027-03-20')
+
+    const account = savingsOf(await getForecast(h.tenant.id, TODAY, 90), h)
+
+    expect(
+      account.events
+        .filter((row) => row.kind === 'card_bill')
+        .map((row) => [row.on, row.amountMinor])
+    ).toEqual([['2027-03-20', 7_000_000]])
+  })
+
   it('estimated_next_cycles', async () => {
     const h = await home()
     await setBalance(h, '2027-03-25', 10_000_000)

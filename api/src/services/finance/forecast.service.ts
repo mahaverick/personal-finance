@@ -9,9 +9,10 @@
  *   merchant (or, when it names none, an amount within 10% of its own),
  *   posted within 5 days of the occurrence and on or before the balance date.
  *   Card payment lines never count as an item's line.
- * - Card bills, for each live card paid from the account: every imported
- *   statement due on or after the balance date and not fully paid enters as
- *   what is left to pay, on its due date (paid as the card alerts count it).
+ * - Card bills, for each live card paid from the account: its latest
+ *   imported statement, when due on or after the balance date and not fully
+ *   paid, enters as what is left to pay on its due date (paid as the card
+ *   alerts count it); its total due already carries any earlier unpaid bill.
  *   The cycles after the latest due date are estimated monthly on its day of
  *   the month, at the mean total due of the last three statements.
  * - Everyday spending: the account's spending (the shared spend rule) over
@@ -333,9 +334,9 @@ function itemEvents(
 }
 
 /**
- * One card's bills charged to the account: what is left of each imported
- * statement due on or after the balance date, and the estimated cycles after
- * the latest due date.
+ * One card's bills charged to the account: what is left of its latest
+ * statement when due on or after the balance date, and the estimated cycles
+ * after that due date.
  * @param tenantId - The household.
  * @param statements - The card's statements, oldest first.
  * @param startOn - The paying account's balance date.
@@ -362,18 +363,19 @@ async function cardBillEvents(
     name: `${latest.statement.cardName} bill`,
   }
   const events: ForecastEventInput[] = []
-  for (const bill of bills) {
-    if (bill.dueOn < startOn || bill.dueOn > endOn || bill.totalDueMinor <= 0) continue
-    const leftMinor = bill.totalDueMinor - (await paidTowards(tenantId, bill.statement, bill.dueOn))
-    if (leftMinor <= 0) continue
-    events.push({
-      on: bill.dueOn,
-      kind: 'card_bill',
-      ...card,
-      itemId: null,
-      direction: 'outflow',
-      amountMinor: leftMinor,
-    })
+  // The latest total due already carries any earlier bill left unpaid, so only it is known.
+  if (latest.dueOn >= startOn && latest.dueOn <= endOn && latest.totalDueMinor > 0) {
+    const paidMinor = await paidTowards(tenantId, latest.statement, latest.dueOn)
+    if (latest.totalDueMinor > paidMinor) {
+      events.push({
+        on: latest.dueOn,
+        kind: 'card_bill',
+        ...card,
+        itemId: null,
+        direction: 'outflow',
+        amountMinor: latest.totalDueMinor - paidMinor,
+      })
+    }
   }
 
   const recent = bills.slice(-FORECAST_CARD_BILL_HISTORY)
