@@ -33,24 +33,27 @@ export function dueDateIn(summary: Record<string, unknown>): string | null {
 }
 
 /**
- * What was paid towards a statement's bill after its statement date and up
- * to its due date, from the card's side and the paying account's side,
- * each payment once.
+ * What was paid towards a statement's bill after a day (its statement date
+ * by default) and up to another (its due date, for the alerts), from the
+ * card's side and the paying account's side, each payment once.
  * @param tenantId - The household.
  * @param statement - The statement.
- * @param dueDate - Its due date.
- * @returns The paise paid.
+ * @param through - The last day counted, `YYYY-MM-DD`.
+ * @param after - The day after which payments count; the statement date by default.
+ * @returns The paise paid; 0 when `through` is not after `after`.
  */
 export async function paidTowards(
   tenantId: string,
   statement: CardStatementRow,
-  dueDate: string
+  through: string,
+  after: string = statement.periodEnd
 ): Promise<number> {
+  if (through <= after) return 0
   return alertRepository.sumBillPayments(
     tenantId,
     { id: statement.accountId, mask: statement.cardMask, institution: statement.cardInstitution },
     statement.paysFromAccountId,
-    statement.periodEnd,
-    dueDate
+    after,
+    through
   )
 }
