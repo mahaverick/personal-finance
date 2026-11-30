@@ -18,6 +18,7 @@ import { FinanceExpectedItemRepository } from '@/repositories/finance-expected-i
 import { TenantRepository } from '@/repositories/tenant.repository'
 import { sql } from '@/services/database.service'
 import { getForecast, type Forecast } from '@/services/finance/forecast.service'
+import { detectRecurring } from '@/services/finance/recurring-detection.service'
 import { isoDayInZone } from '@/utilities/date-text.utilities'
 import type { ExpectedItemSchedule } from '@/utilities/finance-schedule.utilities'
 import { addDays } from '@/utilities/finance-schedule.utilities'
@@ -300,7 +301,10 @@ describe('GET /finance/forecast', () => {
     const body = data<Forecast>(response)
     expect(body.today).toBe(today)
     expect(body.stale).toEqual([])
-    expect(body.unlinkedCards).toEqual([])
+    // Card A is linked but has no statement yet: its bill cannot be forecast.
+    expect(body.unlinkedCards).toEqual([
+      { accountId: h.cardId, name: 'Card A', reason: 'no_bill_data' },
+    ])
     const account = savingsOf(body, h)
     expect(account).toMatchObject({
       accountId: h.savingsId,
@@ -516,8 +520,9 @@ describe('GET /finance/forecast', () => {
     await addCardStatement(h, '2026-12-01', 9_000_000, '2026-12-20')
     await addCardStatement(h, '2027-01-01', 3_000_000, '2027-01-20')
     await addCardStatement(h, '2027-02-01', 4_000_000, '2027-02-20')
-    // The latest bill fell due before the balance date: not a known bill.
-    await addCardStatement(h, '2027-03-01', 5_000_000, '2027-03-20')
+    // The latest bill fell due before the balance date and was paid by then: not a known bill.
+    const latest = await addCardStatement(h, '2027-03-01', 5_000_000, '2027-03-20')
+    await payCard(h, latest, '2027-03-18', 5_000_000)
 
     const account = savingsOf(await getForecast(h.tenant.id, TODAY, 90), h)
 
@@ -679,11 +684,228 @@ describe('GET /finance/forecast', () => {
 
     // (3 × 300,000 + 150,000 + 400,000) / 3 / 30.44 = 15,878.23…
     expect(account.everydayDailyMinor).toBe(15_878)
+    expect(account.everydayMonths).toBe(3)
     expect(account.days[1]).toEqual({
       on: '2027-03-16',
       balanceMinor: 10_000_000 - 15_878,
       balanceWithoutEverydayMinor: 10_000_000,
     })
+  })
+
+  it('detected_item_projects_from_the_balance_date', async () => {
+    const h = await home()
+    // The last statement ends on 9 March; today is 28 March.
+    const statementId = await setBalance(h, '2027-03-09', 10_000_000)
+    // Rent on the 10th, the March one paid early on the 7th, before the balance date.
+    for (const day of ['2026-12-10', '2027-01-10', '2027-02-10', '2027-03-07']) {
+      await addLine(h, {
+        statementId,
+        postedOn: day,
+        amountMinor: 2_500_000,
+        merchant: 'TEST RENT',
+      })
+    }
+    // Salary on the 20th: the March one falls between the balance date and today.
+    for (const day of ['2026-12-20', '2027-01-20', '2027-02-20']) {
+      await addLine(h, {
+        statementId,
+        postedOn: day,
+        amountMinor: 8_000_000,
+        merchant: 'FAKESHOP PAYROLL',
+        direction: 'credit',
+      })
+    }
+    expect(await detectRecurring(h.tenant.id, TODAY)).toEqual({ suggested: 2 })
+    await sql`update finance_expected_items set status = 'confirmed' where tenant_id = ${h.tenant.id}`
+
+    const account = savingsOf(await getForecast(h.tenant.id, TODAY, 90), h)
+
+    /**
+     * The days and amounts of an item's events.
+     * @param name - The item's name.
+     * @returns The days and amounts.
+     */
+    const events = (name: string): [string, string, number][] =>
+      account.events
+        .filter((row) => row.name === name)
+        .map((row) => [row.on, row.direction, row.amountMinor])
+    // Not yet in any statement, but due before today: projected.
+    expect(events('FAKESHOP PAYROLL')).toEqual([
+      ['2027-03-20', 'inflow', 8_000_000],
+      ['2027-04-20', 'inflow', 8_000_000],
+      ['2027-05-20', 'inflow', 8_000_000],
+      ['2027-06-20', 'inflow', 8_000_000],
+    ])
+    // March's rent is the line of the 7th (matched on the merchant): not projected again.
+    expect(events('TEST RENT')).toEqual([
+      ['2027-04-10', 'outflow', 2_500_000],
+      ['2027-05-10', 'outflow', 2_500_000],
+      ['2027-06-10', 'outflow', 2_500_000],
+    ])
+  })
+
+  it('overdue_latest_bill_enters_the_day_after_the_balance_date', async () => {
+    const h = await home()
+    await setBalance(h, '2027-03-15', 10_000_000)
+    const statement = await addCardStatement(h, '2027-02-20', 4_000_000, '2027-03-10')
+    // Paid in part by the balance date, late; the rest after it, still in the start balance.
+    await payCard(h, statement, '2027-03-12', 1_000_000)
+    await payCard(h, statement, '2027-03-20', 3_000_000)
+
+    const account = savingsOf(await getForecast(h.tenant.id, TODAY, 90), h)
+
+    expect(account.events.filter((row) => row.kind === 'card_bill')).toEqual([
+      {
+        on: '2027-03-16',
+        kind: 'card_bill',
+        name: 'Card A bill (overdue)',
+        itemId: null,
+        cardAccountId: h.cardId,
+        direction: 'outflow',
+        amountMinor: 3_000_000,
+        balanceAfterMinor: expect.any(Number) as unknown,
+      },
+    ])
+
+    // Paid in full by the balance date: nothing overdue.
+    const settled = await home()
+    await setBalance(settled, '2027-03-15', 10_000_000)
+    const paid = await addCardStatement(settled, '2027-02-20', 4_000_000, '2027-03-10')
+    await payCard(settled, paid, '2027-03-12', 4_000_000)
+    const clear = savingsOf(await getForecast(settled.tenant.id, TODAY, 90), settled)
+    expect(clear.events.filter((row) => row.kind === 'card_bill')).toEqual([])
+  })
+
+  it('earlier_bill_paid_late_after_the_balance_date', async () => {
+    const h = await home()
+    await setBalance(h, '2027-03-01', 10_000_000)
+    const earlier = await addCardStatement(h, '2027-02-24', 1_200_000, '2027-03-16')
+    const latest = await addCardStatement(h, '2027-03-24', 500_000, '2027-04-13')
+    // 200,000 by the due date, 1,000,000 four days late, before the next statement date.
+    await payCard(h, earlier, '2027-03-12', 200_000)
+    await payCard(h, latest, '2027-03-20', 1_000_000)
+
+    const account = savingsOf(await getForecast(h.tenant.id, TODAY, 90), h)
+
+    expect(
+      account.events
+        .filter((row) => row.kind === 'card_bill')
+        .map((row) => [row.on, row.amountMinor])
+    ).toEqual([
+      ['2027-03-16', 200_000],
+      ['2027-03-20', 1_000_000],
+      ['2027-04-13', 500_000],
+    ])
+  })
+
+  it('earlier_bill_due_before_the_balance_date_paid_after_it', async () => {
+    const h = await home()
+    await setBalance(h, '2027-03-20', 10_000_000)
+    const earlier = await addCardStatement(h, '2027-02-24', 1_200_000, '2027-03-16')
+    const latest = await addCardStatement(h, '2027-03-24', 500_000, '2027-04-13')
+    // Late: 100,000 before the balance date (already out of the balance), the rest after it.
+    await payCard(h, earlier, '2027-03-18', 100_000)
+    await payCard(h, latest, '2027-03-22', 1_100_000)
+
+    const account = savingsOf(await getForecast(h.tenant.id, TODAY, 90), h)
+
+    expect(
+      account.events
+        .filter((row) => row.kind === 'card_bill')
+        .map((row) => [row.on, row.name, row.amountMinor])
+    ).toEqual([
+      ['2027-03-22', 'Card A bill', 1_100_000],
+      ['2027-04-13', 'Card A bill', 500_000],
+    ])
+  })
+
+  it('no_card_payment_counts_twice', async () => {
+    const h = await home()
+    await setBalance(h, '2027-03-15', 10_000_000)
+    const earlier = await addCardStatement(h, '2027-01-24', 900_000, '2027-02-13')
+    const latest = await addCardStatement(h, '2027-02-24', 2_000_000, '2027-03-10')
+    await payCard(h, earlier, '2027-02-20', 800_000)
+    await payCard(h, latest, '2027-03-05', 500_000)
+    // After the balance date and after the latest statement date: the latest bill's, once.
+    await payCard(h, latest, '2027-03-18', 1_500_000)
+
+    const account = savingsOf(await getForecast(h.tenant.id, TODAY, 90), h)
+
+    const bills = account.events.filter((row) => row.kind === 'card_bill')
+    expect(bills.map((row) => [row.on, row.amountMinor])).toEqual([['2027-03-16', 1_500_000]])
+  })
+
+  it('card_bill_due_on_the_balance_date_is_day_0', async () => {
+    const h = await home()
+    await setBalance(h, '2027-03-15', 10_000_000)
+    await addCardStatement(h, '2027-03-01', 3_000_000, '2027-03-15')
+
+    const account = savingsOf(await getForecast(h.tenant.id, TODAY, 90), h)
+
+    expect(account.events[0]).toMatchObject({
+      on: '2027-03-15',
+      kind: 'card_bill',
+      amountMinor: 3_000_000,
+      balanceAfterMinor: 7_000_000,
+    })
+    expect(account.days[0]).toEqual({
+      on: '2027-03-15',
+      balanceMinor: 7_000_000,
+      balanceWithoutEverydayMinor: 7_000_000,
+    })
+  })
+
+  it('linked_card_without_a_bill_is_listed', async () => {
+    const h = await home()
+    await setBalance(h, '2027-03-15', 10_000_000)
+    // Card A's statement prints no due date; Card B's prints both figures.
+    await addStatement(h, h.cardId, '2027-03-01', { total_due_minor: 3_000_000 })
+    const cardB = await addAccount(h.tenant.id, 'credit_card', 'Card B', h.savingsId)
+    await addStatement(h, cardB.id, '2027-03-01', {
+      total_due_minor: 1_000_000,
+      due_date: '2027-03-21',
+    })
+    const cardC = await addAccount(h.tenant.id, 'credit_card', 'Card C')
+
+    const forecast = await getForecast(h.tenant.id, TODAY, 90)
+
+    expect(forecast.unlinkedCards).toEqual([
+      { accountId: h.cardId, name: 'Card A', reason: 'no_bill_data' },
+      { accountId: cardC.id, name: 'Card C', reason: 'no_paying_account' },
+    ])
+    expect(savingsOf(forecast, h).events.map((row) => row.cardAccountId)).toEqual(
+      expect.not.arrayContaining([h.cardId]) as unknown
+    )
+  })
+
+  it('everyday_divides_by_the_months_with_lines', async () => {
+    const h = await home()
+    // Balance date in March: the window is December to February, but lines start in February.
+    const statementId = await setBalance(h, '2027-03-15', 10_000_000)
+    await addLine(h, { statementId, postedOn: '2027-02-10', amountMinor: 913_200 })
+    // A salary line alone still makes January a month with statements.
+    const two = await home()
+    const twoStatement = await setBalance(two, '2027-03-15', 10_000_000)
+    await addLine(two, {
+      statementId: twoStatement,
+      postedOn: '2027-01-31',
+      amountMinor: 8_000_000,
+      direction: 'credit',
+      merchant: 'FAKESHOP PAYROLL',
+    })
+    await addLine(two, { statementId: twoStatement, postedOn: '2027-02-10', amountMinor: 913_200 })
+    // No lines in the window at all.
+    const none = await home()
+    await setBalance(none, '2027-03-15', 10_000_000)
+
+    const one = savingsOf(await getForecast(h.tenant.id, TODAY, 90), h)
+    const both = savingsOf(await getForecast(two.tenant.id, TODAY, 90), two)
+    const empty = savingsOf(await getForecast(none.tenant.id, TODAY, 90), none)
+
+    // 913,200 / 1 / 30.44 = 30,000; over two months 15,000.
+    expect([one.everydayDailyMinor, one.everydayMonths]).toEqual([30_000, 1])
+    expect([both.everydayDailyMinor, both.everydayMonths]).toEqual([15_000, 2])
+    expect([empty.everydayDailyMinor, empty.everydayMonths]).toEqual([0, 0])
   })
 
   it('days_validation', async () => {

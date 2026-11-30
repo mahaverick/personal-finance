@@ -1,8 +1,9 @@
 /**
  * @file The lines the forecast reads: a savings account's recent lines, which
  * tell whether an expected item's occurrence already happened, and the
- * spending lines its everyday average is built from. Card statements and
- * balances come from the alert repository's reads. Every query takes the tenant.
+ * spending lines its everyday average is built from, with the months that
+ * hold any line. Card statements and balances come from the alert
+ * repository's reads. Every query takes the tenant.
  */
 import { sql } from 'drizzle-orm'
 import type { ExpectedItemDirection } from '@/constants/finance.constants'
@@ -80,6 +81,31 @@ export class FinanceForecastRepository {
         and not ('card_payment' = any(flags))
       order by posted_on, id`)
     return rows.map((row) => lineOf(row))
+  }
+
+  /**
+   * How many calendar months between two days hold any line of an account,
+   * whatever its kind, so a month with only a salary still counts.
+   * @param tenantId - The household.
+   * @param accountId - The account.
+   * @param from - The first day, `YYYY-MM-DD`.
+   * @param to - The last day, `YYYY-MM-DD`.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns The months, 0 when there is no line.
+   */
+  async countMonthsWithLines(
+    tenantId: string,
+    accountId: string,
+    from: string,
+    to: string,
+    executor: DbExecutor = db
+  ): Promise<number> {
+    const [row] = await executor.execute<{ months: string }>(sql`
+      select count(distinct date_trunc('month', posted_on))::text as months
+      from finance_transactions
+      where tenant_id = ${tenantId} and account_id = ${accountId}
+        and posted_on between ${from}::date and ${to}::date`)
+    return Number(row?.months ?? '0')
   }
 
   /**

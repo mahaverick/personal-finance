@@ -210,7 +210,7 @@ describe('detectRecurring', () => {
         match_merchant: 'TEST RENT',
         direction: 'outflow',
         amount_minor: '2500000',
-        starts_on: '2027-07-05',
+        starts_on: '2027-06-06',
         schedule: { kind: 'monthly', day: 5 },
       },
     ])
@@ -274,6 +274,18 @@ describe('detectRecurring', () => {
     const result = await detectRecurring(h.tenant.id, TODAY)
 
     expect(result).toEqual({ suggested: 0 })
+    expect(await items(h)).toHaveLength(1)
+  })
+
+  it('coverage_compares_normalised_merchants', async () => {
+    const h = await home()
+    await addRun(h)
+    // Typed by a person: lower case and extra spaces still cover the detected merchant.
+    await sql`
+      insert into finance_expected_items (tenant_id, account_id, name, direction, amount_minor, schedule, starts_on, match_merchant, source, status)
+      values (${h.tenant.id}, ${h.savingsId}, 'Rent', 'outflow', 2500000, '{"kind":"monthly","day":5}'::jsonb, '2027-01-01', ' test   rent ', 'user', 'confirmed')`
+
+    expect(await detectRecurring(h.tenant.id, TODAY)).toEqual({ suggested: 0 })
     expect(await items(h)).toHaveLength(1)
   })
 

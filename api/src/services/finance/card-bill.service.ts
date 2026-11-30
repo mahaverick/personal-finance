@@ -2,7 +2,8 @@
  * @file What a card statement says about its bill, shared by the card-bill
  * alerts and the forecast: the figures its summary prints, its due date, and
  * what was paid towards it after the statement date and up to the due date,
- * from the card's side and the paying account's side, each payment once.
+ * from the card's side and the paying account's side, each payment once, in
+ * total or by day.
  */
 import {
   FinanceAlertRepository,
@@ -50,6 +51,31 @@ export async function paidTowards(
 ): Promise<number> {
   if (through <= after) return 0
   return alertRepository.sumBillPayments(
+    tenantId,
+    { id: statement.accountId, mask: statement.cardMask, institution: statement.cardInstitution },
+    statement.paysFromAccountId,
+    after,
+    through
+  )
+}
+
+/**
+ * `paidTowards` by the day each payment was posted on, for a forecast that
+ * dates a late payment on its own day.
+ * @param tenantId - The household.
+ * @param statement - The statement.
+ * @param through - The last day counted, `YYYY-MM-DD`.
+ * @param after - The day after which payments count.
+ * @returns Each day with a payment and its paise, oldest first; none when `through` is not after `after`.
+ */
+export async function paymentsTowards(
+  tenantId: string,
+  statement: CardStatementRow,
+  through: string,
+  after: string
+): Promise<{ on: string; amountMinor: number }[]> {
+  if (through <= after) return []
+  return alertRepository.listBillPayments(
     tenantId,
     { id: statement.accountId, mask: statement.cardMask, institution: statement.cardInstitution },
     statement.paysFromAccountId,

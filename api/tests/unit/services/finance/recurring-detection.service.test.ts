@@ -51,7 +51,7 @@ describe('detectPatterns', () => {
         merchant: 'TEST RENT',
         schedule: { kind: 'monthly', day: 5 },
         amountMinor: 2_500_000,
-        startsOn: '2027-07-05',
+        startsOn: '2027-06-06',
         categoryId: null,
       },
     ])
@@ -69,7 +69,7 @@ describe('detectPatterns', () => {
         merchant: 'FAKESHOP PAYROLL',
         schedule: { kind: 'monthly', day: 31 },
         amountMinor: 8_000_000,
-        startsOn: '2027-06-30',
+        startsOn: '2027-06-01',
         categoryId: 'c1',
       },
     ])
@@ -150,7 +150,7 @@ describe('detectPatterns', () => {
         merchant: 'TEST INSURANCE',
         schedule: { kind: 'yearly', month: 6, day: 19 },
         amountMinor: 2_000_000,
-        startsOn: '2028-06-19',
+        startsOn: '2027-06-20',
         categoryId: null,
       },
     ])
@@ -230,16 +230,17 @@ describe('detectPatterns', () => {
     const patterns = detectPatterns([...lagged, other], '2027-06-20')
 
     expect(patterns).toHaveLength(1)
-    expect(patterns[0]?.startsOn).toBe('2027-07-05')
+    expect(patterns[0]?.startsOn).toBe('2027-04-06')
   })
 
-  it('starts_on_is_never_before_today', () => {
+  it('starts_on_is_the_day_after_the_latest_line', () => {
     const lines = ['2027-01-05', '2027-02-05', '2027-03-05', '2027-04-05'].map((day) =>
       line(day, 1_000_000)
     )
 
-    expect(detectPatterns(lines, '2027-06-20')[0]?.startsOn).toBe('2027-07-05')
-    expect(detectPatterns(lines, '2027-06-05')[0]?.startsOn).toBe('2027-06-05')
+    // Not floored at today: the occurrences between the last statement and today still count.
+    expect(detectPatterns(lines, '2027-06-20')[0]?.startsOn).toBe('2027-04-06')
+    expect(detectPatterns(lines, '2027-05-01')[0]?.startsOn).toBe('2027-04-06')
   })
 
   it('a_later_line_of_any_kind_makes_a_stopped_pattern_stale', () => {

@@ -11,23 +11,27 @@
  *   Card payment lines never count as an item's line.
  * - Card bills, for each live card paid from the account. Money paid after
  *   the balance date has not left the balance yet, so it is still an outflow.
- *   The latest statement, when due on or after the balance date, enters on
- *   its due date as its total due less what was paid towards it up to the
- *   balance date (paid as the card alerts count it); its total already
- *   carries any earlier bill left unpaid. Each earlier statement due on or
- *   after the balance date enters, on its due date, as what was paid towards
- *   it after the balance date (up to its due date or the next statement
- *   date, whichever is first, so no payment counts for two statements).
- *   The cycles after the latest due date are estimated monthly on its day of
- *   the month, at the mean total due of the last three statements.
+ *   The latest statement's total due less what was paid towards it up to the
+ *   balance date (paid as the card alerts count it) enters on its due date,
+ *   or, when that date is already past at the balance date, the day after
+ *   the balance date as an overdue bill; its total already carries any
+ *   earlier bill left unpaid. Each earlier statement enters as what was paid
+ *   towards it after the balance date and up to the next statement date:
+ *   on its due date what was paid by then, and a late payment on its own day.
+ *   The windows run from one statement date to the next, so no payment
+ *   counts for two statements. The cycles after the latest due date are
+ *   estimated monthly on its day of the month, at the mean total due of the
+ *   last three statements.
  * - Everyday spending: the account's spending (the shared spend rule) over
  *   the three full months before the balance date's month, without
- *   transfers, card payments and the lines of confirmed items, spread evenly
- *   per day.
+ *   transfers, card payments and the lines of confirmed items, averaged over
+ *   the months of those three that hold any of its lines (none: no everyday
+ *   spending, and the page says so) and spread evenly per day.
  *
  * Accounts with no known balance are listed as stale; cards with no live
- * paying account, or one that is not a savings account, are listed as
- * unlinked. Days are Asia/Kolkata calendar days.
+ * paying account, or one that is not a savings account, or no statement
+ * printing both a due date and a total due, are listed as unlinked with the
+ * reason. Days are Asia/Kolkata calendar days.
  */
 import {
   FORECAST_CARD_BILL_HISTORY,
@@ -53,7 +57,12 @@ import {
   type ForecastLine,
 } from '@/repositories/finance-forecast.repository'
 import { monthSpan } from '@/services/finance/budget.service'
-import { amountIn, dueDateIn, paidTowards } from '@/services/finance/card-bill.service'
+import {
+  amountIn,
+  dueDateIn,
+  paidTowards,
+  paymentsTowards,
+} from '@/services/finance/card-bill.service'
 import { addDays, occurrences, type ScheduledItem } from '@/utilities/finance-schedule.utilities'
 import { normaliseMerchant } from '@/utilities/finance-transaction.utilities'
 
@@ -144,11 +153,19 @@ export interface ProjectionInput {
  */
 export interface Forecast {
   today: string
-  accounts: (AccountForecast & { accountId: string; name: string })[]
+  accounts: (AccountForecast & {
+    accountId: string
+    name: string
+    /**
+     * How many of the three months the everyday average is built from hold
+     * any line of the account (0 to 3).
+     */
+    everydayMonths: number
+  })[]
   unlinkedCards: {
     accountId: string
     name: string
-    reason: 'no_paying_account' | 'paying_account_not_savings'
+    reason: 'no_paying_account' | 'paying_account_not_savings' | 'no_bill_data'
   }[]
   stale: { accountId: string; name: string; startOn: null }[]
 }
@@ -289,16 +306,20 @@ function isAnyItemLine(items: ExpectedItemRow[], line: ForecastLine): boolean {
 
 /**
  * The account's everyday spending per day: its spending lines that are not a
- * confirmed item's, averaged per month and spread over the average month.
+ * confirmed item's, averaged over the months that hold any of its lines and
+ * spread over the average month.
  * @param lines - The account's spending lines over the months.
  * @param items - The account's confirmed items.
- * @returns Whole paise per day, never below 0.
+ * @param months - How many of the months hold any line of the account.
+ * @returns Whole paise per day, never below 0; 0 when no month holds a line.
  */
-function everydayDaily(lines: EverydayLine[], items: ExpectedItemRow[]): number {
+function everydayDaily(lines: EverydayLine[], items: ExpectedItemRow[], months: number): number {
+  if (months <= 0) return 0
   const total = lines
     .filter((line) => !isAnyItemLine(items, line))
     .reduce((sum, line) => sum + line.spendMinor, 0)
-  return Math.max(0, Math.round(total / FORECAST_EVERYDAY_MONTHS / FORECAST_DAYS_PER_MONTH))
+  const divisor = Math.min(months, FORECAST_EVERYDAY_MONTHS)
+  return Math.max(0, Math.round(total / divisor / FORECAST_DAYS_PER_MONTH))
 }
 
 /**
@@ -355,10 +376,26 @@ interface Bill {
 }
 
 /**
+ * The statements that print both a due date and a total due.
+ * @param statements - A card's statements, oldest first.
+ * @returns Their bills, oldest first.
+ */
+function billsOf(statements: CardStatementRow[]): Bill[] {
+  return statements.flatMap((statement): Bill[] => {
+    const dueOn = dueDateIn(statement.summary)
+    const totalDueMinor = amountIn(statement.summary, 'total_due_minor')
+    return dueOn === null || totalDueMinor === undefined
+      ? []
+      : [{ statement, dueOn, totalDueMinor }]
+  })
+}
+
+/**
  * One card's bills charged to the account: the latest statement's total
- * less what was paid by the balance date, what was paid towards earlier
- * statements after the balance date, and the estimated cycles after the
- * latest due date.
+ * less what was paid by the balance date (on its due date, or the day after
+ * the balance date when already overdue), what was paid towards earlier
+ * statements after the balance date (on the due date, or the day paid when
+ * late), and the estimated cycles after the latest due date.
  * @param tenantId - The household.
  * @param statements - The card's statements, oldest first.
  * @param startOn - The paying account's balance date.
@@ -371,50 +408,56 @@ async function cardBillEvents(
   startOn: string,
   endOn: string
 ): Promise<ForecastEventInput[]> {
-  const bills = statements.flatMap((statement): Bill[] => {
-    const dueOn = dueDateIn(statement.summary)
-    const totalDueMinor = amountIn(statement.summary, 'total_due_minor')
-    return dueOn === null || totalDueMinor === undefined
-      ? []
-      : [{ statement, dueOn, totalDueMinor }]
-  })
+  const bills = billsOf(statements)
   const latest = bills.at(-1)
   if (latest === undefined) return []
-  const card = {
-    cardAccountId: latest.statement.accountId,
-    name: `${latest.statement.cardName} bill`,
-  }
+  const cardName = latest.statement.cardName
   const events: ForecastEventInput[] = []
   /**
-   * A known bill's outflow on its due date.
+   * A known bill's outflow.
    */
-  const bill = (on: string, amountMinor: number): ForecastEventInput => ({
+  const bill = (
+    on: string,
+    amountMinor: number,
+    name = `${cardName} bill`
+  ): ForecastEventInput => ({
     on,
     kind: 'card_bill',
-    ...card,
+    name,
     itemId: null,
+    cardAccountId: latest.statement.accountId,
     direction: 'outflow',
     amountMinor,
   })
-  // Payments after the balance date have not left the balance yet, so they still count as outflows.
+  // Payments after the balance date are still in the balance, so they stay outflows.
   for (const [index, earlier] of bills.slice(0, -1).entries()) {
-    if (earlier.dueOn < startOn || earlier.dueOn > endOn) continue
     const nextPeriodEnd = (bills[index + 1] as Bill).statement.periodEnd
-    const through = earlier.dueOn < nextPeriodEnd ? earlier.dueOn : nextPeriodEnd
     const after = startOn > earlier.statement.periodEnd ? startOn : earlier.statement.periodEnd
-    const paidMinor = await paidTowards(tenantId, earlier.statement, through, after)
-    if (paidMinor > 0) events.push(bill(earlier.dueOn, paidMinor))
+    const payments = await paymentsTowards(tenantId, earlier.statement, nextPeriodEnd, after)
+    const byDueMinor = payments
+      .filter((payment) => payment.on <= earlier.dueOn)
+      .reduce((sum, payment) => sum + payment.amountMinor, 0)
+    if (byDueMinor > 0) events.push(bill(earlier.dueOn, byDueMinor))
+    for (const payment of payments) {
+      if (payment.on > earlier.dueOn && payment.amountMinor > 0) {
+        events.push(bill(payment.on, payment.amountMinor))
+      }
+    }
   }
   // The latest total due already carries any earlier bill left unpaid.
-  if (latest.dueOn >= startOn && latest.dueOn <= endOn && latest.totalDueMinor > 0) {
+  if (latest.totalDueMinor > 0) {
     const leftMinor =
       latest.totalDueMinor - (await paidTowards(tenantId, latest.statement, startOn))
-    if (leftMinor > 0) events.push(bill(latest.dueOn, leftMinor))
+    if (leftMinor > 0 && latest.dueOn >= startOn) {
+      events.push(bill(latest.dueOn, leftMinor))
+    } else if (leftMinor > 0) {
+      events.push(bill(addDays(startOn, 1), leftMinor, `${cardName} bill (overdue)`))
+    }
   }
 
   const recent = bills.slice(-FORECAST_CARD_BILL_HISTORY)
   const meanMinor = Math.round(
-    recent.reduce((sum, bill) => sum + bill.totalDueMinor, 0) / recent.length
+    recent.reduce((sum, row) => sum + row.totalDueMinor, 0) / recent.length
   )
   if (meanMinor <= 0) return events
   const cycles: ScheduledItem = {
@@ -426,8 +469,9 @@ async function cardBillEvents(
     events.push({
       on,
       kind: 'card_bill_estimate',
-      ...card,
+      name: `${cardName} bill`,
       itemId: null,
+      cardAccountId: latest.statement.accountId,
       direction: 'outflow',
       amountMinor: meanMinor,
     })
@@ -471,9 +515,13 @@ export async function getForecast(
     .flatMap((card): Forecast['unlinkedCards'] => {
       const payingKind =
         card.paysFromAccountId === null ? undefined : kindOf.get(card.paysFromAccountId)
-      if (payingKind === 'savings') return []
-      const reason = payingKind === undefined ? 'no_paying_account' : 'paying_account_not_savings'
-      return [{ accountId: card.id, name: card.name, reason }]
+      let reason: Forecast['unlinkedCards'][number]['reason'] | null = null
+      if (payingKind === undefined) reason = 'no_paying_account'
+      else if (payingKind !== 'savings') reason = 'paying_account_not_savings'
+      else if (billsOf(statements.filter((row) => row.accountId === card.id)).length === 0) {
+        reason = 'no_bill_data'
+      }
+      return reason === null ? [] : [{ accountId: card.id, name: card.name, reason }]
     })
 
   const forecast: Forecast = { today, accounts: [], unlinkedCards, stale: [] }
@@ -486,7 +534,7 @@ export async function getForecast(
     const startOn = balance.asOf
     const accountItems = items.filter((item) => item.accountId === account.id)
     const months = monthSpan(startOn.slice(0, 7)).before
-    const [lines, spending] = await Promise.all([
+    const [lines, spending, everydayMonths] = await Promise.all([
       forecastRepository.listLines(
         tenantId,
         account.id,
@@ -494,6 +542,7 @@ export async function getForecast(
         startOn
       ),
       forecastRepository.listEverydayLines(tenantId, account.id, months.from, months.to),
+      forecastRepository.countMonthsWithLines(tenantId, account.id, months.from, months.to),
     ])
     const events = itemEvents(accountItems, lines, startOn, endOn)
     const cardIds = new Set(
@@ -509,11 +558,16 @@ export async function getForecast(
       startOn,
       startBalanceMinor: balance.balanceMinor,
       endOn,
-      everydayDailyMinor: everydayDaily(spending, accountItems),
+      everydayDailyMinor: everydayDaily(spending, accountItems, everydayMonths),
       includeEveryday: true,
       events: events.toSorted((a, b) => a.on.localeCompare(b.on)),
     })
-    forecast.accounts.push({ accountId: account.id, name: account.name, ...projection })
+    forecast.accounts.push({
+      accountId: account.id,
+      name: account.name,
+      ...projection,
+      everydayMonths,
+    })
   }
   return forecast
 }

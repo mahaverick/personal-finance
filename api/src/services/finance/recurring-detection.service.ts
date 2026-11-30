@@ -13,8 +13,11 @@
  * A pattern must still be live: a monthly one ends within 45 days of its
  * account's latest line (statements lag behind today, so recency is measured
  * against the account, not the clock), a yearly one within 400. A suggestion
- * never starts before today. The day arithmetic is on calendar days, so the
- * household's time zone only decides "today".
+ * starts the day after its latest line, not today, so the occurrences after
+ * the last statement and before today still count. Coverage compares
+ * merchants normalised as at import, so a typed "test rent" covers "TEST
+ * RENT". The day arithmetic is on calendar days, so the household's time zone
+ * only decides "today".
  */
 import { sql } from 'drizzle-orm'
 import {
@@ -29,11 +32,8 @@ import { lockWriter } from '@/services/finance/finance-access.service'
 import { logger } from '@/services/logger.service'
 import type { Actor } from '@/types/actor'
 import { isoDayInZone } from '@/utilities/date-text.utilities'
-import {
-  addDays,
-  nextOccurrence,
-  type ExpectedItemSchedule,
-} from '@/utilities/finance-schedule.utilities'
+import { addDays, type ExpectedItemSchedule } from '@/utilities/finance-schedule.utilities'
+import { normaliseMerchant } from '@/utilities/finance-transaction.utilities'
 
 const itemRepository = new FinanceExpectedItemRepository()
 
@@ -72,7 +72,8 @@ export interface DetectedPattern {
   schedule: ExpectedItemSchedule
   amountMinor: number
   /**
-   * The next occurrence after the latest line seen.
+   * The day after the latest line seen, so every occurrence not yet in a
+   * statement is counted, today or not.
    */
   startsOn: string
   categoryId: string | null
@@ -240,12 +241,8 @@ export function detectPatterns(
     )
     if (!found) continue
     const latest = group.at(-1)!
-    const after = addDays(latest.postedOn, 1)
-    const startsOn = nextOccurrence(
-      { schedule: found.schedule, startsOn: after, endsOn: null },
-      after > today ? after : today
-    )
-    if (startsOn === null) continue
+    // Not floored at today: the occurrences between the last statement and today are not in any statement yet.
+    const startsOn = addDays(latest.postedOn, 1)
     patterns.push({
       accountId: latest.accountId,
       direction: latest.direction,
@@ -259,6 +256,21 @@ export function detectPatterns(
     })
   }
   return patterns
+}
+
+/**
+ * The key an item or a pattern covers, its merchant normalised as at import.
+ * @param accountId - The account.
+ * @param direction - In or out.
+ * @param merchant - The merchant; null for an item that names none.
+ * @returns The key.
+ */
+function coverageKey(accountId: string, direction: string, merchant: string | null): string {
+  return JSON.stringify([
+    accountId,
+    direction,
+    merchant === null ? null : normaliseMerchant(merchant),
+  ])
 }
 
 /**
@@ -281,13 +293,13 @@ async function detectIn(tenantId: string, today: string, tx: DbExecutor): Promis
   const latestByAccount = await itemRepository.latestPostedByAccount(tenantId, today, tx)
   const coverage = await itemRepository.listCoverage(tenantId, tx)
   const covered = new Set(
-    coverage.map((row) => JSON.stringify([row.accountId, row.direction, row.matchMerchant]))
+    coverage.map((row) => coverageKey(row.accountId, row.direction, row.matchMerchant))
   )
   let suggested = 0
   for (const pattern of detectPatterns(lines, today, latestByAccount)) {
     if (
       pattern.merchant.length > EXPECTED_ITEM_MERCHANT_MAX_LENGTH ||
-      covered.has(JSON.stringify([pattern.accountId, pattern.direction, pattern.merchant]))
+      covered.has(coverageKey(pattern.accountId, pattern.direction, pattern.merchant))
     ) {
       continue
     }
