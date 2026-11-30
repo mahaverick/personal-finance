@@ -165,6 +165,19 @@ export class FinanceAlertRepository {
   }
 
   /**
+   * Whether the household has a live savings account.
+   * @param tenantId - The household.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns True when it has one.
+   */
+  async hasLiveSavings(tenantId: string, executor: DbExecutor = db): Promise<boolean> {
+    const rows = await executor.execute(sql`
+      select 1 from finance_accounts
+      where tenant_id = ${tenantId} and kind = 'savings' and deleted_at is null limit 1`)
+    return rows.length > 0
+  }
+
+  /**
    * The households the forecast alert visits: every live one with a live
    * savings account, or a forecast alert still to send.
    * @param executor - Where to run the query. Defaults to the pool.

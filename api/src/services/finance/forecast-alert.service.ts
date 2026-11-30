@@ -3,7 +3,8 @@
  * everyday spending, closes below zero on any day from today to today plus
  * 30 (inclusive) alerts once per account and calendar month, in-app and by
  * email, to every active member. The notice names the account, the first day
- * the balance is below zero and the balance then, never a merchant or an
+ * the balance is below zero and the balance then (an account whose balance
+ * is more than 60 days old never alerts), never a merchant or an
  * item. Accounts with no known balance have no forecast and never alert.
  *
  * Alerts are `finance_alerts` rows sent by the shared outbox (`sendPending`).
@@ -11,7 +12,11 @@
  * month, so fixing the balance and falling short again in the same month
  * does not alert twice.
  */
-import { FINANCE_ALERT_TIME_ZONE, FORECAST_ALERT_DAYS } from '@/constants/finance.constants'
+import {
+  FINANCE_ALERT_TIME_ZONE,
+  FORECAST_ALERT_DAYS,
+  FORECAST_ALERT_MAX_BALANCE_AGE_DAYS,
+} from '@/constants/finance.constants'
 import type { NewFinanceAlert } from '@/database/models/finance-alert.model'
 import { FinanceAlertRepository } from '@/repositories/finance-alert.repository'
 import { withTransaction } from '@/services/database.service'
@@ -19,6 +24,7 @@ import { sendPending } from '@/services/finance/card-alert.service'
 import { getForecast } from '@/services/finance/forecast.service'
 import { logger } from '@/services/logger.service'
 import { isoDayInZone } from '@/utilities/date-text.utilities'
+import { addDays } from '@/utilities/finance-schedule.utilities'
 
 const alertRepository = new FinanceAlertRepository()
 
@@ -67,18 +73,27 @@ export async function evaluateForecastAlerts(
   const today = isoDayInZone(now, FINANCE_ALERT_TIME_ZONE)
   const month = today.slice(0, 7)
   const keys = await alertRepository.listKeys(tenantId)
-  const forecast = await getForecast(tenantId, today, FORECAST_ALERT_DAYS)
   const rows: NewFinanceAlert[] = []
-  for (const account of forecast.accounts) {
+  const hasSavings = await alertRepository.hasLiveSavings(tenantId)
+  const forecast = hasSavings ? await getForecast(tenantId, today, FORECAST_ALERT_DAYS) : null
+  const accounts = forecast?.accounts ?? []
+  const lastDay = addDays(today, FORECAST_ALERT_DAYS)
+  const oldestBalance = addDays(today, -FORECAST_ALERT_MAX_BALANCE_AGE_DAYS)
+  for (const account of accounts) {
     const dedupeKey = `forecast-short:${account.accountId}:${month}`
-    const below = account.warnings.find((warning) => warning.kind === 'below_zero')
-    if (below === undefined || keys.has(dedupeKey)) continue
+    // A balance too old to warn by email is shown on the page only.
+    if (account.startOn < oldestBalance || keys.has(dedupeKey)) continue
+    // The window is today to today + 30, not the balance date onwards.
+    const below = account.days.find(
+      (day) => day.on >= today && day.on <= lastDay && day.balanceMinor < 0
+    )
+    if (below === undefined) continue
     rows.push({
       tenantId,
       kind: 'forecast_shortfall',
       dedupeKey,
       accountId: account.accountId,
-      details: { accountName: account.name, on: below.on, amountMinor: below.amountMinor },
+      details: { accountName: account.name, on: below.on, amountMinor: below.balanceMinor },
       isEmailed: true,
     })
   }

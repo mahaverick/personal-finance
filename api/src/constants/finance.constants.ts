@@ -614,6 +614,11 @@ export const FINANCE_FORECAST_ALERT_KINDS = ['forecast_shortfall'] as const
 export const FORECAST_ALERT_DAYS = 30
 
 /**
+ * The oldest balance date, in days before today, the shortfall alert trusts.
+ */
+export const FORECAST_ALERT_MAX_BALANCE_AGE_DAYS = 60
+
+/**
  * Every alert kind a `finance_alerts` row may carry.
  */
 export const FINANCE_ALERT_KINDS = [

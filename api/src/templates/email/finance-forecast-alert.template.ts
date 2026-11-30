@@ -28,10 +28,10 @@ export interface ForecastAlertFacts {
  */
 export function forecastAlertCopy(facts: ForecastAlertFacts): BudgetAlertCopy {
   const day = formatDateInZone(new Date(`${facts.on}T00:00:00Z`), 'UTC')
-  const sign = facts.amountMinor < 0 ? '-' : ''
+  const sign = facts.amountMinor < 0 ? '−' : ''
   return {
     title: 'Balance forecast below zero',
-    lead: `${facts.accountName} may go below zero around ${day} (forecast ₹${sign}${formatRupees(Math.abs(facts.amountMinor))}).`,
+    lead: `${facts.accountName} may go below zero around ${day} (forecast ${sign}₹${formatRupees(Math.abs(facts.amountMinor))}).`,
     nextStep: 'Check upcoming bills on the Planning page.',
   }
 }

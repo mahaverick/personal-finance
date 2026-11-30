@@ -16,7 +16,7 @@ describe('forecastAlertCopy', () => {
       })
     ).toEqual({
       title: 'Balance forecast below zero',
-      lead: 'Salary account may go below zero around 5 April 2027 (forecast ₹-3,200).',
+      lead: 'Salary account may go below zero around 5 April 2027 (forecast −₹3,200).',
       nextStep: 'Check upcoming bills on the Planning page.',
     })
   })

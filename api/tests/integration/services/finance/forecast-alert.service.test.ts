@@ -161,7 +161,7 @@ describe('forecast shortfall alert', () => {
     expect(notices).toHaveLength(2)
     expect(notices.every((notice) => notice.type === 'finance_forecast_shortfall')).toBe(true)
     expect(notices[0]?.body).toContain(
-      'Salary account may go below zero around 5 April 2027 (forecast ₹-15,000). Check upcoming bills on the Planning page.'
+      'Salary account may go below zero around 5 April 2027 (forecast −₹15,000). Check upcoming bills on the Planning page.'
     )
     const variables = notices[0]?.email?.variables as unknown as FinanceCardAlertVariables
     const rendered = renderFinanceCardAlertTemplate(variables)
@@ -241,6 +241,54 @@ describe('forecast shortfall alert', () => {
     await addRent(h, 'TEST RENT', 2_500_000, '2027-04-05')
     await evaluateForecastAlerts(h.tenant.id, NOW)
     expect(await alertsOf(h)).toEqual([])
+  })
+})
+
+describe('window and staleness', () => {
+  it('alerts_on_a_balance_60_days_old_and_not_61', async () => {
+    const fresh = await home(addDays(TODAY, -60), 1_000_000)
+    await addRent(fresh, 'TEST RENT', 2_500_000, '2027-04-05')
+    const stale = await home(addDays(TODAY, -61), 1_000_000)
+    await addRent(stale, 'TEST RENT', 2_500_000, '2027-04-05')
+
+    await evaluateForecastAlerts(fresh.tenant.id, NOW)
+    await evaluateForecastAlerts(stale.tenant.id, NOW)
+
+    expect(await alertsOf(fresh)).toHaveLength(1)
+    expect(await alertsOf(stale)).toEqual([])
+    expect(await noticesOf(stale)).toEqual([])
+  })
+
+  it('ignores_a_dip_before_today', async () => {
+    // Rent 5 days ago dips the balance below zero until a salary lifts it 2 days ago.
+    const h = await home(addDays(TODAY, -10), 1_000_000)
+    await addRent(h, 'TEST RENT', 2_000_000, addDays(TODAY, -5))
+    await itemRepository.insert({
+      tenantId: h.tenant.id,
+      accountId: h.savingsId,
+      name: 'TEST SALARY',
+      direction: 'inflow',
+      amountMinor: 50_000_000,
+      schedule: { kind: 'monthly', day: Number(addDays(TODAY, -2).slice(8)) },
+      startsOn: addDays(TODAY, -2),
+      endsOn: null,
+      categoryId: null,
+      matchMerchant: null,
+      source: 'user',
+      status: 'confirmed',
+      createdByUserId: null,
+    })
+
+    await evaluateForecastAlerts(h.tenant.id, NOW)
+
+    expect(await alertsOf(h)).toEqual([])
+  })
+
+  it('skips_a_household_without_a_savings_account', async () => {
+    const h = await home(TODAY, 1_000_000)
+    await sql`update finance_accounts set deleted_at = now() where id = ${h.savingsId}`
+    const run = await evaluateForecastAlerts(h.tenant.id, NOW)
+    expect(run).toEqual({ recorded: 0, pending: 0 })
   })
 })
 
