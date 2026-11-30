@@ -5,13 +5,16 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import TypeAdapter
 
 from app import config
 from app.errors import ParseError
 from app.formats import parse_with_registry
 from app.isolate import run_isolated
 from app.pdf import first_page_text, open_pdf
-from app.schema import ParseRequest, ParseResult
+from app.formats import zerodha_holdings
+from app.schema import HoldingsResult, ParseRequest, ParseResult
+from app.xlsx import open_xlsx
 
 # Logs carry event names and error codes only: never descriptions, amounts or passwords.
 log = logging.getLogger("parser")
@@ -55,7 +58,15 @@ def health() -> dict[str, str]:
 
 
 def _work(workdir: str, data: bytes, password: str | None, expected_format: str | None, max_pages: int) -> str:
-    """Runs in a child process; returns the ParseResult as JSON."""
+    """Runs in a child process; returns the ParseResult or HoldingsResult as JSON."""
+    if data.startswith(b"PK\x03\x04"):
+        # Spreadsheet: opened and parsed here, inside the isolated child.
+        wb = open_xlsx(data, workdir)
+        if not zerodha_holdings.detect(wb):
+            raise ParseError("unsupported_format")
+        return zerodha_holdings.parse(wb).model_dump_json()
+    if not data.startswith(b"%PDF-"):
+        raise ParseError("unsupported_format")
     with open_pdf(data, password, workdir) as pdf:
         if len(pdf.pages) > max_pages:
             raise ParseError("too_many_pages")
@@ -63,7 +74,7 @@ def _work(workdir: str, data: bytes, password: str | None, expected_format: str 
     return result.model_dump_json()
 
 
-@app.post("/parse", response_model=ParseResult)
+@app.post("/parse", response_model=ParseResult | HoldingsResult)
 def parse(req: ParseRequest) -> JSONResponse:
     if len(req.file_b64) > config.max_body_bytes():
         raise ParseError("file_too_large")
@@ -78,4 +89,5 @@ def parse(req: ParseRequest) -> JSONResponse:
         (data, req.password, req.expected_format, config.MAX_PAGES),
         config.PARSE_TIMEOUT_S,
     )
-    return JSONResponse(content=ParseResult.model_validate_json(out).model_dump(mode="json"))
+    result: ParseResult | HoldingsResult = TypeAdapter(ParseResult | HoldingsResult).validate_json(out)
+    return JSONResponse(content=result.model_dump(mode="json"))
