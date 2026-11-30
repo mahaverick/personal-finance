@@ -183,12 +183,23 @@ export function balanceAfter(
 }
 
 /**
+ * A warning the page shows: the API's two kinds, measured from today, and a
+ * dip below zero only in the stretch before today, said in the past tense.
+ */
+export interface PlanningWarning extends Omit<ForecastWarning, 'kind'> {
+  kind: ForecastWarning['kind'] | 'was_below_zero'
+}
+
+/**
  * A warning as a sentence.
  * @param warning - The warning.
  * @param account - The account it is about, with the events it names.
  */
-export function warningText(warning: ForecastWarning, account: AccountForecast): string {
+export function warningText(warning: PlanningWarning, account: AccountForecast): string {
   const left = signedInr(warning.amountMinor)
+  if (warning.kind === 'was_below_zero') {
+    return `${account.name} was likely below zero around ${formatDay(warning.on)} (${left}) — not yet in any statement.`
+  }
   if (warning.kind === 'below_zero') {
     return `${account.name} goes below zero around ${formatDay(warning.on)} (${left}) — move money before then.`
   }
@@ -253,13 +264,26 @@ export function expectedItemBody(values: ExpectedItemFormValues): ExpectedItemBo
 }
 
 /**
+ * The start a new item offers: its account's balance date, so the stretch
+ * from the last statement to today counts it too, or, before an account is
+ * chosen or when it has no forecast, the first day of last month.
+ * @param today - The day in India now, `YYYY-MM-DD`.
+ * @param accountStartOn - The chosen account's forecast start, when known.
+ */
+export function newItemStart(today: string, accountStartOn: string | undefined): string {
+  if (accountStartOn !== undefined) return accountStartOn
+  const [year, month] = today.split('-').map(Number) as [number, number]
+  return new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 10)
+}
+
+/**
  * The form's starting text for an item, or for a new one.
  * @param item - The item being edited; null for a new one.
- * @param today - The day in India now, the start a new item offers.
+ * @param start - The start a new item offers (`newItemStart`).
  */
 export function expectedItemFormValues(
   item: ExpectedItem | null,
-  today: string
+  start: string
 ): ExpectedItemFormValues {
   const schedule = item?.schedule
   return {
@@ -272,35 +296,52 @@ export function expectedItemFormValues(
     n: schedule?.kind === 'every_n_months' ? String(schedule.n) : '',
     month: schedule?.kind === 'yearly' ? String(schedule.month) : '',
     on: schedule?.kind === 'once' ? schedule.on : '',
-    startsOn: item?.startsOn ?? today,
+    startsOn: item?.startsOn ?? start,
     endsOn: item?.endsOn ?? '',
   }
 }
 
 /**
- * The warnings for the series being shown, so a card never warns about a
- * shortfall its own figures do not have: `below_zero` on the first day whose
- * shown balance is under zero, and `card_bill_not_covered` for each card bill
- * whose shown balance after it is under zero.
+ * The warnings for the series being shown, read from today as the shortfall
+ * alert reads them, so a card never warns about a shortfall its own figures
+ * do not have: `below_zero` on the first day from today whose shown balance
+ * is under zero, and `card_bill_not_covered` for each card bill from today
+ * whose shown balance after it is under zero. When the balance went below
+ * zero only before today (the stretch no statement covers yet), that is a
+ * `was_below_zero` note in the past tense instead.
  * @param account - The account's forecast.
  * @param includeEveryday - Whether everyday spending is taken off.
+ * @param today - The day in India now, `YYYY-MM-DD`.
  */
-export function warningsFor(account: AccountForecast, includeEveryday: boolean): ForecastWarning[] {
-  const warnings: ForecastWarning[] = []
-  const first = account.days.find(
-    (day) => (includeEveryday ? day.balanceMinor : day.balanceWithoutEverydayMinor) < 0
-  )
-  if (first !== undefined) {
+export function warningsFor(
+  account: AccountForecast,
+  includeEveryday: boolean,
+  today: string
+): PlanningWarning[] {
+  const warnings: PlanningWarning[] = []
+  /** The shown closing balance of a day. */
+  const shown = (day: AccountForecast['days'][number]): number =>
+    includeEveryday ? day.balanceMinor : day.balanceWithoutEverydayMinor
+  const ahead = account.days.find((day) => day.on >= today && shown(day) < 0)
+  const past = account.days.find((day) => day.on < today && shown(day) < 0)
+  if (ahead !== undefined) {
     warnings.push({
       kind: 'below_zero',
-      on: first.on,
-      amountMinor: includeEveryday ? first.balanceMinor : first.balanceWithoutEverydayMinor,
+      on: ahead.on,
+      amountMinor: shown(ahead),
+      cardAccountId: null,
+    })
+  } else if (past !== undefined) {
+    warnings.push({
+      kind: 'was_below_zero',
+      on: past.on,
+      amountMinor: shown(past),
       cardAccountId: null,
     })
   }
   for (const event of account.events) {
     const left = balanceAfter(account, event, includeEveryday)
-    if (event.kind !== 'expected' && left < 0) {
+    if (event.kind !== 'expected' && event.on >= today && left < 0) {
       warnings.push({
         kind: 'card_bill_not_covered',
         on: event.on,
@@ -310,6 +351,27 @@ export function warningsFor(account: AccountForecast, includeEveryday: boolean):
     }
   }
   return warnings
+}
+
+/**
+ * The everyday spending line: how much a day, and how many months of
+ * statements it rests on when fewer than the three it is meant to.
+ * @param account - The account's forecast.
+ * @param includeEveryday - Whether everyday spending is taken off.
+ */
+export function everydayText(account: AccountForecast, includeEveryday: boolean): string {
+  if (!includeEveryday) {
+    return 'Everyday spending is not included, so these balances are higher than they are likely to be.'
+  }
+  const months = account.everydayMonths
+  if (months <= 0) {
+    return 'No everyday spending is included: there are no statements for the three months before your last statement, so these balances are likely higher than they will be.'
+  }
+  const daily = `Everyday spending of about ${formatInr(account.everydayDailyMinor)} a day is included`
+  if (months >= 3) {
+    return `${daily}, worked out from the three months before your last statement.`
+  }
+  return `${daily}, based on ${months} ${months === 1 ? 'month' : 'months'} of statements: the three months before your last statement are not all uploaded.`
 }
 
 /**

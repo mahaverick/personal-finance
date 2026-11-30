@@ -412,16 +412,18 @@ export interface AccountForecast {
   lowestOn: string
   endMinor: number
   everydayDailyMinor: number
+  /** How many of the three months before the balance date's month hold any line (0 to 3); the average divides by it. */
+  everydayMonths: number
   days: ForecastDay[]
   events: ForecastEvent[]
   warnings: ForecastWarning[]
 }
 
-/** A card whose bill cannot be forecast, and why. */
+/** A card whose bill cannot be forecast, and why: no usable paying account, or no statement with a due date and total due. */
 export interface UnlinkedCard {
   accountId: string
   name: string
-  reason: 'no_paying_account' | 'paying_account_not_savings'
+  reason: 'no_paying_account' | 'paying_account_not_savings' | 'no_bill_data'
 }
 
 /** `GET /finance/forecast`. */

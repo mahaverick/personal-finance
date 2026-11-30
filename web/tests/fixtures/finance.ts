@@ -402,6 +402,7 @@ export function salaryForecast(everydayDailyMinor = 200000): Forecast['accounts'
     lowestOn: lowest.on,
     endMinor: days.at(-1)!.balanceMinor,
     everydayDailyMinor,
+    everydayMonths: 3,
     days,
     events,
     warnings: [

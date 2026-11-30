@@ -1,4 +1,5 @@
 import { useForm } from '@tanstack/react-form'
+import { useRef } from 'react'
 import { ChoiceSelect } from '@/components/features/finance/choice-select'
 import { BusyButton } from '@/components/shared/busy-button'
 import { Button } from '@/components/ui/button'
@@ -22,7 +23,7 @@ import {
 } from '@/components/ui/sheet'
 import { fieldValue } from '@/hooks/use-form-field'
 import { useServerErrors } from '@/hooks/use-server-errors'
-import { expectedItemBody, expectedItemFormValues } from '@/lib/finance-forecast'
+import { expectedItemBody, expectedItemFormValues, newItemStart } from '@/lib/finance-forecast'
 import { toast } from '@/lib/toast'
 import { useCreateExpectedItem, useUpdateExpectedItem } from '@/queries/finance-forecast.queries'
 import { expectedItemFormSchema, SCHEDULE_KINDS } from '@/schemas/finance-forecast.schemas'
@@ -64,12 +65,14 @@ function ExpectedItemForm({
   item,
   accounts,
   today,
+  startOnByAccount,
   onDone,
 }: {
   slug: string
   item: ExpectedItem | null
   accounts: readonly FinanceAccount[]
   today: string
+  startOnByAccount: Readonly<Record<string, string>>
   onDone: () => void
 }) {
   const create = useCreateExpectedItem(slug)
@@ -78,8 +81,11 @@ function ExpectedItemForm({
   const accountChoices = accounts
     .filter((account) => account.kind === 'savings')
     .map((account) => ({ value: account.id, label: `${account.name} ··${account.numberMask}` }))
+  const firstStart = newItemStart(today, undefined)
+  // The start last offered, so a start the person typed is never replaced.
+  const offeredStart = useRef(firstStart)
   const form = useForm({
-    defaultValues: expectedItemFormValues(item, today),
+    defaultValues: expectedItemFormValues(item, firstStart),
     validators: { onSubmit: expectedItemFormSchema },
     onSubmit: async ({ value }) => {
       serverErrors.reset()
@@ -150,6 +156,11 @@ function ExpectedItemForm({
               onValueChange={(next) => {
                 field.handleChange(next)
                 serverErrors.clearField('accountId')
+                // A new item starts on its account's last statement, unless the person chose a start.
+                if (item === null && form.getFieldValue('startsOn') === offeredStart.current) {
+                  offeredStart.current = newItemStart(today, startOnByAccount[next])
+                  form.setFieldValue('startsOn', offeredStart.current)
+                }
               }}
             />
             <FormMessage />
@@ -258,14 +269,17 @@ export function ExpectedItemSheet({
   item,
   accounts,
   today,
+  startOnByAccount,
   onClose,
 }: {
   slug: string
   /** `'new'` to add, an item to edit it; the sheet is closed for `null`. */
   item: ExpectedItem | 'new' | null
   accounts: readonly FinanceAccount[]
-  /** The day in India now, the start a new item offers. */
+  /** The day in India now; a new item offers the first of last month until an account is chosen. */
   today: string
+  /** Each forecast account's balance date, the start a new item on it offers. */
+  startOnByAccount: Readonly<Record<string, string>>
   onClose: () => void
 }) {
   const existing = item === 'new' ? null : item
@@ -286,6 +300,7 @@ export function ExpectedItemSheet({
             item={existing}
             accounts={accounts}
             today={today}
+            startOnByAccount={startOnByAccount}
             onDone={onClose}
           />
         )}

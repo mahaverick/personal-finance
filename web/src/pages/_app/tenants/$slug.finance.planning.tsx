@@ -53,21 +53,44 @@ function joinWords(words: readonly string[]): string {
     : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
 }
 
-/** What the forecast leaves out: cards with no paying account, accounts with no balance. */
+/**
+ * What the forecast leaves out: cards with no usable paying account, linked
+ * cards with no statement to read a bill from, and accounts with no balance.
+ */
 function Gaps({ slug, forecast }: { slug: string; forecast: Forecast }) {
+  const unlinked = forecast.unlinkedCards.filter((card) => card.reason !== 'no_bill_data')
+  const billless = forecast.unlinkedCards.filter((card) => card.reason === 'no_bill_data')
+  const billlessNames = joinWords(billless.map((card) => card.name))
   return (
     <>
-      {forecast.unlinkedCards.length > 0 && (
+      {unlinked.length > 0 && (
         <Note tone="warning">
           <span>
-            Card bills are missing from the forecast for{' '}
-            {joinWords(forecast.unlinkedCards.map(unlinkedWords))}. Link them in{' '}
+            Card bills are missing from the forecast for {joinWords(unlinked.map(unlinkedWords))}.
+            Link them in{' '}
             <Link
               to="/tenants/$slug/finance/accounts"
               params={{ slug }}
               className="underline underline-offset-2"
             >
               Accounts
+            </Link>
+            .
+          </span>
+        </Note>
+      )}
+      {billless.length > 0 && (
+        <Note tone="warning">
+          <span>
+            Card bills are missing from the forecast for {billlessNames}: {billlessNames}{' '}
+            {billless.length === 1 ? 'has' : 'have'} no statement with a due date and a total due
+            yet. Upload one in{' '}
+            <Link
+              to="/tenants/$slug/finance/statements"
+              params={{ slug }}
+              className="underline underline-offset-2"
+            >
+              Statements
             </Link>
             .
           </span>
@@ -130,10 +153,12 @@ function ItemsSection({
   slug,
   canWrite,
   today,
+  startOnByAccount,
 }: {
   slug: string
   canWrite: boolean
   today: string
+  startOnByAccount: Readonly<Record<string, string>>
 }) {
   const items = useExpectedItems(slug)
   const accounts = useFinanceAccounts(slug)
@@ -202,6 +227,7 @@ function ItemsSection({
         item={editing}
         accounts={accounts.data ?? []}
         today={today}
+        startOnByAccount={startOnByAccount}
         onClose={() => setEditing(null)}
       />
     </section>
@@ -261,7 +287,14 @@ function PlanningPage() {
           )}
         </QueryState>
       </section>
-      <ItemsSection slug={slug} canWrite={canWrite} today={forecast.data?.today ?? thisDay()} />
+      <ItemsSection
+        slug={slug}
+        canWrite={canWrite}
+        today={forecast.data?.today ?? thisDay()}
+        startOnByAccount={Object.fromEntries(
+          (forecast.data?.accounts ?? []).map((account) => [account.accountId, account.startOn])
+        )}
+      />
     </div>
   )
 }

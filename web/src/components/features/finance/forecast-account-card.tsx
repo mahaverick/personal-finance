@@ -1,8 +1,13 @@
 import { ForecastChart } from '@/components/features/finance/forecast-chart'
 import { ForecastEvents } from '@/components/features/finance/forecast-events'
 import { Note } from '@/components/shared/note'
-import { signedInr, summaryFor, warningsFor, warningText } from '@/lib/finance-forecast'
-import { formatInr } from '@/lib/finance-format'
+import {
+  everydayText,
+  signedInr,
+  summaryFor,
+  warningsFor,
+  warningText,
+} from '@/lib/finance-forecast'
 import { formatDay } from '@/lib/finance-holdings'
 import { cn } from '@/lib/utils'
 import type { AccountForecast } from '@/types/finance.types'
@@ -40,7 +45,8 @@ export function ForecastAccountCard({
   includeEveryday: boolean
 }) {
   const summary = summaryFor(account, includeEveryday)
-  const warnings = warningsFor(account, includeEveryday)
+  const warnings = warningsFor(account, includeEveryday, today)
+  const isEverydayThin = includeEveryday && account.everydayMonths < 3
   const hasEstimatedStretch = account.startOn < today
   return (
     <section
@@ -80,11 +86,13 @@ export function ForecastAccountCard({
         </Note>
       )}
       <ForecastChart account={account} today={today} includeEveryday={includeEveryday} />
-      <p className="min-w-0 text-sm wrap-break-word text-muted-foreground">
-        {includeEveryday
-          ? `Everyday spending of about ${formatInr(account.everydayDailyMinor)} a day is included, worked out from the three months before your last statement.`
-          : 'Everyday spending is not included, so these balances are higher than they are likely to be.'}
-      </p>
+      {isEverydayThin ? (
+        <Note tone="warning">{everydayText(account, includeEveryday)}</Note>
+      ) : (
+        <p className="min-w-0 text-sm wrap-break-word text-muted-foreground">
+          {everydayText(account, includeEveryday)}
+        </p>
+      )}
       <ForecastEvents account={account} today={today} includeEveryday={includeEveryday} />
     </section>
   )

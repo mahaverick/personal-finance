@@ -283,8 +283,12 @@ describe('the Planning page', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Add expected item' }))
     await user.type(await screen.findByLabelText('Name'), 'TEST WATER')
+    // No account yet: the first of last month, so nothing since the last statement is skipped.
+    expect(screen.getByLabelText('Starts')).toHaveValue('2026-10-01')
     await user.click(screen.getByRole('combobox', { name: 'Account' }))
     await user.click(await screen.findByRole('option', { name: 'Salary account ··1234' }))
+    // The account's forecast starts on its last statement: so does the item.
+    expect(screen.getByLabelText('Starts')).toHaveValue('2026-11-20')
     await user.type(screen.getByLabelText('Amount (₹)'), '1,500.50')
     await user.click(screen.getByRole('combobox', { name: 'Repeats' }))
     await user.click(await screen.findByRole('option', { name: 'Every few months' }))
@@ -308,6 +312,21 @@ describe('the Planning page', () => {
         },
       ])
     )
+  })
+
+  it('keeps a start the person typed when the account changes', async () => {
+    mockPlanning()
+    const user = userEvent.setup()
+    renderAppAt('/tenants/acme/finance/planning')
+
+    await user.click(await screen.findByRole('button', { name: 'Add expected item' }))
+    const start = await screen.findByLabelText('Starts')
+    await user.clear(start)
+    await user.type(start, '2027-02-01')
+    await user.click(screen.getByRole('combobox', { name: 'Account' }))
+    await user.click(await screen.findByRole('option', { name: 'Salary account ··1234' }))
+
+    expect(screen.getByLabelText('Starts')).toHaveValue('2027-02-01')
   })
 
   it('a one-off item posts its day as the start too', async () => {
@@ -436,6 +455,56 @@ describe('the Planning page', () => {
       'href',
       '/tenants/acme/finance/accounts'
     )
+  })
+
+  it('names a linked card with no bill to forecast, and where to fix it', async () => {
+    mockPlanning({
+      forecast: {
+        ...FINANCE_FORECAST,
+        unlinkedCards: [{ accountId: 'c3', name: 'New card', reason: 'no_bill_data' }],
+      },
+    })
+    renderAppAt('/tenants/acme/finance/planning')
+
+    const note = await screen.findByText(/New card has no statement/)
+    expect(note).toHaveTextContent(
+      'Card bills are missing from the forecast for New card: New card has no statement with a due date and a total due yet. Upload one in Statements.'
+    )
+    expect(within(note).getByRole('link', { name: 'Statements' })).toHaveAttribute(
+      'href',
+      '/tenants/acme/finance/statements'
+    )
+    expect(screen.queryByText(/Link them in/)).toBeNull()
+  })
+
+  it('warns from today: a dip before today is a past note, not a call to move money', async () => {
+    // No everyday spending, so it stays above zero from today on; below zero on 25 Nov only.
+    const account = salaryForecast(0)
+    const days = account.days.map((day) =>
+      day.on === '2026-11-25' ? { ...day, balanceMinor: -50000 } : day
+    )
+    mockPlanning({
+      forecast: { ...FINANCE_FORECAST, accounts: [{ ...account, days, warnings: [] }] },
+    })
+    renderAppAt('/tenants/acme/finance/planning')
+
+    const card = await screen.findByRole('region', { name: 'Salary account forecast' })
+    expect(
+      within(card).getByText(
+        'Salary account was likely below zero around 25 Nov 2026 (−₹500.00) — not yet in any statement.'
+      )
+    ).toBeVisible()
+    expect(within(card).queryByText(/move money/)).toBeNull()
+  })
+
+  it('says when everyday spending rests on fewer than three months', async () => {
+    mockPlanning({
+      forecast: { ...FINANCE_FORECAST, accounts: [{ ...salaryForecast(), everydayMonths: 1 }] },
+    })
+    renderAppAt('/tenants/acme/finance/planning')
+
+    const card = await screen.findByRole('region', { name: 'Salary account forecast' })
+    expect(within(card).getByText(/based on 1 month of statements/)).toBeVisible()
   })
 
   it('names an account with no balance yet instead of forecasting it', async () => {

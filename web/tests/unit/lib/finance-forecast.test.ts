@@ -3,7 +3,9 @@ import {
   eventAmount,
   eventName,
   balanceAfter,
+  everydayText,
   eventKey,
+  newItemStart,
   scheduleLabel,
   seriesFor,
   signedInr,
@@ -96,6 +98,7 @@ const HAND: AccountForecast = {
   lowestOn: '2026-01-05',
   endMinor: -60000,
   everydayDailyMinor: 10000,
+  everydayMonths: 3,
   days: [
     { on: '2026-01-01', balanceMinor: 100000, balanceWithoutEverydayMinor: 100000 },
     { on: '2026-01-02', balanceMinor: 90000, balanceWithoutEverydayMinor: 100000 },
@@ -153,14 +156,14 @@ describe('summaryFor without everyday spending', () => {
 
 describe('warningsFor', () => {
   it('warns of the first day below zero and of each card bill that leaves less than zero', () => {
-    expect(warningsFor(HAND, true)).toEqual([
+    expect(warningsFor(HAND, true, '2026-01-01')).toEqual([
       { kind: 'below_zero', on: '2026-01-04', amountMinor: -50000, cardAccountId: null },
       { kind: 'card_bill_not_covered', on: '2026-01-04', amountMinor: -40000, cardAccountId: 'c1' },
     ])
   })
 
   it('judges the series being shown: without everyday spending the bill still leaves -20000', () => {
-    expect(warningsFor(HAND, false)).toEqual([
+    expect(warningsFor(HAND, false, '2026-01-01')).toEqual([
       { kind: 'below_zero', on: '2026-01-04', amountMinor: -20000, cardAccountId: null },
       { kind: 'card_bill_not_covered', on: '2026-01-04', amountMinor: -20000, cardAccountId: 'c1' },
     ])
@@ -168,19 +171,79 @@ describe('warningsFor', () => {
 
   it('has none for an account that stays above zero in the shown series', () => {
     const fixture = FINANCE_FORECAST.accounts[0]!
-    expect(warningsFor(fixture, false)).toEqual([])
-    expect(warningsFor(fixture, true).map((warning) => warning.kind)).toEqual([
-      'below_zero',
-      'card_bill_not_covered',
-    ])
+    expect(warningsFor(fixture, false, FINANCE_FORECAST.today)).toEqual([])
+    expect(
+      warningsFor(fixture, true, FINANCE_FORECAST.today).map((warning) => warning.kind)
+    ).toEqual(['below_zero', 'card_bill_not_covered'])
   })
 
   it('warns of the zero crossing before a later bill, on its own day', () => {
     // 4,000 a day: 95,000 after rent is gone by day 24 (14 Dec), well before the 5 Jan bill.
     const heavy = salaryForecast(400000)
-    const [zero, bill] = warningsFor(heavy, true)
+    const [zero, bill] = warningsFor(heavy, true, FINANCE_FORECAST.today)
     expect(zero).toMatchObject({ kind: 'below_zero', on: '2026-12-14' })
     expect(bill).toMatchObject({ kind: 'card_bill_not_covered', on: '2027-01-05' })
+  })
+})
+
+describe('warningsFor from today, as the alert reads it', () => {
+  it('warns of a shortfall still there today, and not of a bill already past', () => {
+    // Today is 5 Jan: the bill of 4 Jan is behind; the balance is still below zero.
+    expect(warningsFor(HAND, true, '2026-01-05')).toEqual([
+      { kind: 'below_zero', on: '2026-01-05', amountMinor: -60000, cardAccountId: null },
+    ])
+  })
+
+  it('words a dip only before today as a past note', () => {
+    // Below zero on 2 Jan, back above from 3 Jan; today is 4 Jan.
+    const recovered: AccountForecast = {
+      ...HAND,
+      days: [
+        { on: '2026-01-01', balanceMinor: 100000, balanceWithoutEverydayMinor: 100000 },
+        { on: '2026-01-02', balanceMinor: -10000, balanceWithoutEverydayMinor: 10000 },
+        { on: '2026-01-03', balanceMinor: 50000, balanceWithoutEverydayMinor: 80000 },
+        { on: '2026-01-04', balanceMinor: 40000, balanceWithoutEverydayMinor: 80000 },
+      ],
+      events: [],
+    }
+    const warnings = warningsFor(recovered, true, '2026-01-04')
+    expect(warnings).toEqual([
+      { kind: 'was_below_zero', on: '2026-01-02', amountMinor: -10000, cardAccountId: null },
+    ])
+    expect(warningText(warnings[0]!, recovered)).toBe(
+      'Hand account was likely below zero around 2 Jan 2026 (−₹100.00) — not yet in any statement.'
+    )
+    // Without everyday spending it never dipped.
+    expect(warningsFor(recovered, false, '2026-01-04')).toEqual([])
+  })
+})
+
+describe('everydayText', () => {
+  it('says how many months the average stands on', () => {
+    const account = { ...HAND, everydayMonths: 3 }
+    expect(everydayText(account, true)).toBe(
+      'Everyday spending of about ₹100.00 a day is included, worked out from the three months before your last statement.'
+    )
+    expect(everydayText({ ...account, everydayMonths: 1 }, true)).toBe(
+      'Everyday spending of about ₹100.00 a day is included, based on 1 month of statements: the three months before your last statement are not all uploaded.'
+    )
+    expect(everydayText({ ...account, everydayMonths: 2 }, true)).toMatch(
+      /based on 2 months of statements/
+    )
+    expect(everydayText({ ...account, everydayMonths: 0, everydayDailyMinor: 0 }, true)).toBe(
+      'No everyday spending is included: there are no statements for the three months before your last statement, so these balances are likely higher than they will be.'
+    )
+    expect(everydayText(account, false)).toBe(
+      'Everyday spending is not included, so these balances are higher than they are likely to be.'
+    )
+  })
+})
+
+describe('newItemStart', () => {
+  it("is the account's balance date, or the first of last month", () => {
+    expect(newItemStart('2026-11-30', '2026-11-20')).toBe('2026-11-20')
+    expect(newItemStart('2026-11-30', undefined)).toBe('2026-10-01')
+    expect(newItemStart('2027-01-15', undefined)).toBe('2026-12-01')
   })
 })
 
