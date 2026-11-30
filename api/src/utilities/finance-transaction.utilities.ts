@@ -258,9 +258,9 @@ export function transactionFingerprint(base: string, occurrence: number): string
 }
 
 /**
- * Card interest: HDFC prints it as finance charges.
+ * Card interest: HDFC prints it as finance charges, ICICI as interest charges.
  */
-const INTEREST = /FINANCE CHARGES/i
+const INTEREST = /FINANCE CHARGES|^INTEREST CHARGES\b/i
 
 /**
  * Card fees: GST on a fee or charge, the foreign currency markup, and the

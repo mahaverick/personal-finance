@@ -83,11 +83,13 @@ const CHECK_TOLERANCE_MINOR = 100
 
 /**
  * The card checks the parser reports for information only: HDFC's summary
- * splits a few rupees between its columns differently while the net matches.
+ * splits a few rupees between its columns differently while the net matches,
+ * and so does ICICI's purchases line against its debits.
  */
 const INFORMATIONAL_CHECKS: ReadonlySet<string> = new Set([
   'debits_vs_purchases_plus_finance',
   'credits_vs_payments',
+  'purchases_vs_debits',
 ])
 
 /**
@@ -182,20 +184,26 @@ const SAVINGS_CHAIN_RULE: ChainRule = {
 }
 
 /**
- * The chain rule of each layout. A card statement follows the previous one
- * when it starts after it ends and its billing period ends at most 35 days
- * later, so a missing month breaks the chain instead of failing it.
+ * The chain rule of every card layout. A card statement follows the previous
+ * one when it starts after it ends and its billing period ends at most 35
+ * days later, so a missing month breaks the chain instead of failing it.
+ */
+const CARD_CHAIN_RULE: ChainRule = {
+  opening: 'previous_dues_minor',
+  closing: 'total_due_minor',
+  touches: (earlier, later) =>
+    daysBetween(earlier.end, later.start) >= 1 && daysBetween(earlier.end, later.end) <= 35,
+}
+
+/**
+ * The chain rule of each layout.
  */
 const CHAIN_RULES: Record<ParseResult['format'], ChainRule> = {
   hdfc_savings: SAVINGS_CHAIN_RULE,
   idfc_savings: SAVINGS_CHAIN_RULE,
   axis_savings: SAVINGS_CHAIN_RULE,
-  hdfc_credit_card: {
-    opening: 'previous_dues_minor',
-    closing: 'total_due_minor',
-    touches: (earlier, later) =>
-      daysBetween(earlier.end, later.start) >= 1 && daysBetween(earlier.end, later.end) <= 35,
-  },
+  hdfc_credit_card: CARD_CHAIN_RULE,
+  icici_credit_card: CARD_CHAIN_RULE,
 }
 
 /**

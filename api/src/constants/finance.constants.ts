@@ -46,6 +46,7 @@ export const FINANCE_STATEMENT_FORMATS = [
   'hdfc_credit_card',
   'idfc_savings',
   'axis_savings',
+  'icici_credit_card',
 ] as const
 
 /**
@@ -61,6 +62,7 @@ export const STATEMENT_FORMAT_ACCOUNTS = {
   hdfc_credit_card: { institution: 'hdfc', kind: 'credit_card' },
   idfc_savings: { institution: 'idfc_first', kind: 'savings' },
   axis_savings: { institution: 'axis', kind: 'savings' },
+  icici_credit_card: { institution: 'icici', kind: 'credit_card' },
 } as const satisfies Record<
   FinanceStatementFormat,
   { institution: FinanceInstitution; kind: FinanceAccountKind }
