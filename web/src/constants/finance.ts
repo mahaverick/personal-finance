@@ -37,6 +37,7 @@ export const FINANCE_STATEMENT_FORMATS = [
   'idfc_savings',
   'axis_savings',
   'icici_credit_card',
+  'zerodha_holdings',
 ] as const
 
 /** One of `FINANCE_STATEMENT_FORMATS`. */
@@ -52,6 +53,7 @@ export const STATEMENT_FORMAT_ACCOUNTS: Record<
   idfc_savings: { institution: 'idfc_first', kind: 'savings' },
   axis_savings: { institution: 'axis', kind: 'savings' },
   icici_credit_card: { institution: 'icici', kind: 'credit_card' },
+  zerodha_holdings: { institution: 'zerodha', kind: 'broker' },
 }
 
 /** Where an uploaded statement stands. */

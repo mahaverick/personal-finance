@@ -2,7 +2,7 @@
  * @file `requireJsonContentType`, a CSRF control mounted router-wide on the
  * auth router and on every mutating route of the tenant, invitation, platform
  * and flags routers: it stops a cross-site HTML form from reaching those
- * routes with a body this API parses. `requirePdfBody` is the one other
+ * routes with a body this API parses. `requireStatementBody` is the one other
  * accepted body, on the statement upload route alone.
  */
 import express, {
@@ -11,7 +11,7 @@ import express, {
   type RequestHandler,
   type Response,
 } from 'express'
-import { STATEMENT_UPLOAD_LIMIT } from '@/constants/finance.constants'
+import { STATEMENT_UPLOAD_LIMIT, XLSX_MEDIA_TYPE } from '@/constants/finance.constants'
 import { HttpError } from '@/errors/http-error'
 
 /**
@@ -95,19 +95,28 @@ export function requireJsonContentType(
 }
 
 /**
- * Refuse any content type but `application/pdf`, with no empty one allowed.
+ * The media types of an uploaded statement: a PDF, or an XLSX holdings export.
+ */
+const STATEMENT_MEDIA_TYPES = ['application/pdf', XLSX_MEDIA_TYPE]
+
+/**
+ * Refuse any content type but a statement's, with no empty one allowed.
  * @param request - The incoming request.
  * @param _response - The response. Unused: a rejection travels via `next`.
  * @param next - Forwards the request onward, or the rejection to the terminal error handler.
  */
-function requirePdfContentType(request: Request, _response: Response, next: NextFunction): void {
-  if (mediaTypeOf(request) === 'application/pdf') {
+function requireStatementContentType(
+  request: Request,
+  _response: Response,
+  next: NextFunction
+): void {
+  if (STATEMENT_MEDIA_TYPES.includes(mediaTypeOf(request))) {
     next()
     return
   }
   next(
     new HttpError(
-      'Send the statement as application/pdf, the PDF file as the request body.',
+      'Send the statement as application/pdf or an XLSX file, the file as the request body.',
       415,
       UNSUPPORTED_MEDIA_TYPE_CODE
     )
@@ -116,15 +125,15 @@ function requirePdfContentType(request: Request, _response: Response, next: Next
 
 /**
  * The gate of the statement upload route, and the only place a raw body is
- * read: it accepts `application/pdf` alone, then reads the body with
- * `express.raw`, up to 15 MB (a larger one is a 413). A form can send only
- * `application/x-www-form-urlencoded`, `multipart/form-data` or `text/plain`,
- * and `application/pdf` is not one of them, so a script on another origin
- * needs a CORS preflight to send it: the CSRF posture of
- * `requireJsonContentType` holds. `request.body` is a Buffer, or not a
- * Buffer when the request carried no bytes.
+ * read: it accepts `application/pdf` or the XLSX media type alone, then reads
+ * the body with `express.raw`, up to 15 MB (a larger one is a 413). A form can
+ * send only `application/x-www-form-urlencoded`, `multipart/form-data` or
+ * `text/plain`, and neither accepted type is one of them, so a script on
+ * another origin needs a CORS preflight to send it: the CSRF posture of
+ * `requireJsonContentType` holds. `request.body` is a Buffer, or not a Buffer
+ * when the request carried no bytes.
  */
-export const requirePdfBody: RequestHandler[] = [
-  requirePdfContentType,
-  express.raw({ type: 'application/pdf', limit: STATEMENT_UPLOAD_LIMIT }),
+export const requireStatementBody: RequestHandler[] = [
+  requireStatementContentType,
+  express.raw({ type: STATEMENT_MEDIA_TYPES, limit: STATEMENT_UPLOAD_LIMIT }),
 ]

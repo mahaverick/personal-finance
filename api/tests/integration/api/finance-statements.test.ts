@@ -10,6 +10,7 @@ import type { Response } from 'supertest'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createApp } from '@/app'
 import { getEnv } from '@/configs/env.config'
+import { STATEMENT_ACCOUNT_MISMATCH_MESSAGE } from '@/constants/finance.constants'
 import type { Tenant } from '@/database/models/tenant.model'
 import type { User } from '@/database/models/user.model'
 import { HttpError } from '@/errors/http-error'
@@ -200,6 +201,47 @@ async function fileKeyOf(id: string): Promise<string> {
   return row!.file_key
 }
 
+/**
+ * Synthetic xlsx bytes: the zip magic and a marker, never a real export.
+ * @param marker - Text that makes the bytes unique.
+ * @returns The bytes.
+ */
+function fakeXlsx(marker = randomUUID()): Buffer {
+  return Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from(marker)])
+}
+
+/**
+ * Add a Zerodha broker account to a household.
+ * @param tenant - The household.
+ * @param token - The owner's token.
+ * @returns The account id.
+ */
+async function brokerAccount(tenant: Tenant, token: string): Promise<string> {
+  const created = await request(app)
+    .post(financePath(tenant, '/accounts'))
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      institution: 'zerodha',
+      kind: 'broker',
+      statementFormat: 'zerodha_holdings',
+      name: 'Zerodha',
+      numberMask: '1234',
+    })
+  expect(created.status).toBe(201)
+  return (created.body as Envelope<{ id: string }>).data.id
+}
+
+/**
+ * How many statements a household holds.
+ * @param tenantId - The household.
+ * @returns The count.
+ */
+async function statementCount(tenantId: string): Promise<number> {
+  const [row] = await sql<{ count: number }[]>`
+    select count(*)::int as count from finance_statements where tenant_id = ${tenantId}`
+  return row!.count
+}
+
 describe('statement upload', () => {
   it('upload stores encrypted object and queues a job', async () => {
     const { token, tenant, accountId } = await household()
@@ -262,6 +304,71 @@ describe('statement upload', () => {
     const [count] = await sql<{ count: number }[]>`
       select count(*)::int as count from finance_statements where tenant_id = ${tenant.id}`
     expect(count!.count).toBe(0)
+  })
+
+  describe('holdings exports', () => {
+    const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+    it('an xlsx to a broker account is stored as .xlsx and queued', async () => {
+      const { token, tenant } = await household()
+      const brokerId = await brokerAccount(tenant, token)
+      const bytes = fakeXlsx()
+
+      const response = await upload(tenant, token, brokerId, bytes, XLSX_TYPE)
+
+      expect(response.status).toBe(201)
+      const statement = statementOf(response)
+      const key = await fileKeyOf(statement.id)
+      storedKeys.push(key)
+      expect(key).toBe(`tenants/${tenant.id}/statements/${statement.id}.xlsx`)
+      const stored = await getObject(key)
+      expect(stored.equals(bytes)).toBe(true)
+      const jobs = await queuedJobs<StatementImportJobData>(getStatementImportQueue())
+      expect(jobs.map((job) => job.id)).toEqual([statement.id])
+    })
+
+    it('an xlsx to a savings account is a 400 mismatch and stores nothing', async () => {
+      const { token, tenant, accountId } = await household()
+
+      const response = await upload(tenant, token, accountId, fakeXlsx(), XLSX_TYPE)
+
+      expect(response.status).toBe(400)
+      expect((response.body as Envelope<unknown>).message).toBe(STATEMENT_ACCOUNT_MISMATCH_MESSAGE)
+      expect(await statementCount(tenant.id)).toBe(0)
+      expect(await keysUnder(tenant.id)).toEqual([])
+      expect(await queuedJobs(getStatementImportQueue())).toHaveLength(0)
+    })
+
+    it('a PDF to a broker account is a 400 mismatch and stores nothing', async () => {
+      const { token, tenant } = await household()
+      const brokerId = await brokerAccount(tenant, token)
+
+      const response = await upload(tenant, token, brokerId, fakePdf())
+
+      expect(response.status).toBe(400)
+      expect((response.body as Envelope<unknown>).message).toBe(STATEMENT_ACCOUNT_MISMATCH_MESSAGE)
+      expect(await statementCount(tenant.id)).toBe(0)
+      expect(await keysUnder(tenant.id)).toEqual([])
+    })
+
+    it('PK bytes sent as text/plain are 415', async () => {
+      const { token, tenant } = await household()
+      const brokerId = await brokerAccount(tenant, token)
+
+      const response = await upload(tenant, token, brokerId, fakeXlsx(), 'text/plain')
+
+      expect(response.status).toBe(415)
+    })
+
+    it('a body that is neither a PDF nor a zip is 400 NOT_A_PDF', async () => {
+      const { token, tenant } = await household()
+      const brokerId = await brokerAccount(tenant, token)
+
+      const response = await upload(tenant, token, brokerId, Buffer.from('nope'), XLSX_TYPE)
+
+      expect(response.status).toBe(400)
+      expect((response.body as Envelope<unknown>).code).toBe('NOT_A_PDF')
+    })
   })
 
   it('multipart or JSON body is 415', async () => {

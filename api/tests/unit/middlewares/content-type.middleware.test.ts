@@ -5,10 +5,11 @@
  * rejects a cross-site form POST lives in
  * tests/integration/api/auth.test.ts.
  */
-import express, { type Express } from 'express'
+import express, { type Express, type Request, type Response } from 'express'
 import { describe, expect, it } from 'vite-plus/test'
 import {
   requireJsonContentType,
+  requireStatementBody,
   UNSUPPORTED_MEDIA_TYPE_CODE,
 } from '@/middlewares/content-type.middleware'
 import { errorHandler } from '@/middlewares/error.middleware'
@@ -73,5 +74,46 @@ describe('requireJsonContentType', () => {
     const response = await request(buildApp()).post('/endpoint')
 
     expect(response.status).toBe(200)
+  })
+})
+
+/**
+ * A bare app that answers with the length of the raw body it received.
+ */
+function statementApp(): Express {
+  const app = express()
+  app.post('/upload', requireStatementBody, (incoming: Request, response: Response) => {
+    response.status(200).json({ length: (incoming.body as Buffer).length })
+  })
+  app.use(errorHandler)
+  return app
+}
+
+describe('requireStatementBody', () => {
+  it('reads a PDF and an XLSX body as raw bytes', async () => {
+    const pdf = await request(statementApp())
+      .post('/upload')
+      .set('Content-Type', 'application/pdf')
+      .send(Buffer.from('%PDF-1.7 x'))
+    const xlsx = await request(statementApp())
+      .post('/upload')
+      .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .send(Buffer.from([0x50, 0x4b, 0x03, 0x04, 1]))
+
+    expect([pdf.body, xlsx.body]).toEqual([{ length: 10 }, { length: 5 }])
+  })
+
+  it('refuses every other content type with 415, including the three a form can send', async () => {
+    const types = ['application/json', 'text/plain', 'multipart/form-data; boundary=x', '']
+    const statuses: number[] = []
+    for (const type of types) {
+      const response = await request(statementApp())
+        .post('/upload')
+        .set('Content-Type', type)
+        .send(Buffer.from('PK'))
+      statuses.push(response.status)
+    }
+
+    expect(statuses).toEqual([415, 415, 415, 415])
   })
 })

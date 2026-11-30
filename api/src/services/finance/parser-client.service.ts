@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { getEnv } from '@/configs/env.config'
 import {
   FINANCE_STATEMENT_FORMATS,
+  HOLDINGS_FORMATS,
   PARSER_DECISIVE_CODES,
   PARSER_REQUEST_TIMEOUT_MS,
   type ParserDecisiveCode,
@@ -56,7 +57,8 @@ const summaryValueSchema = z.union([z.number().int(), z.string(), z.null()])
  * The parser's 200 answer, checked before anything is stored.
  */
 const parseResultSchema = z.object({
-  format: z.enum(FINANCE_STATEMENT_FORMATS),
+  // A holdings export answers with a holdings result, which this client does not read yet.
+  format: z.enum(FINANCE_STATEMENT_FORMATS).exclude(HOLDINGS_FORMATS),
   account_mask: z.string().max(32),
   period: z.object({ start: z.iso.date(), end: z.iso.date() }),
   summary: z.record(z.string(), summaryValueSchema),
