@@ -102,7 +102,7 @@ function day(year: number, month: number, dayOfMonth: number): string {
  * @param month - `YYYY-MM`.
  * @returns The days as `YYYY-MM-DD`, and the days in the month.
  */
-function monthSpan(month: string): {
+export function monthSpan(month: string): {
   month: { from: string; to: string }
   before: { from: string; to: string }
   days: number

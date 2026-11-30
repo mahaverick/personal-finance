@@ -1,0 +1,56 @@
+/**
+ * @file What a card statement says about its bill, shared by the card-bill
+ * alerts and the forecast: the figures its summary prints, its due date, and
+ * what was paid towards it after the statement date and up to the due date,
+ * from the card's side and the paying account's side, each payment once.
+ */
+import {
+  FinanceAlertRepository,
+  type CardStatementRow,
+} from '@/repositories/finance-alert.repository'
+
+const alertRepository = new FinanceAlertRepository()
+
+/**
+ * A whole number of paise from a statement summary.
+ * @param summary - The summary.
+ * @param key - The figure.
+ * @returns The amount, or undefined when absent or not a whole number.
+ */
+export function amountIn(summary: Record<string, unknown>, key: string): number | undefined {
+  const value = summary[key]
+  return typeof value === 'number' && Number.isSafeInteger(value) ? value : undefined
+}
+
+/**
+ * The due date a card summary prints.
+ * @param summary - The summary.
+ * @returns `YYYY-MM-DD`, or null when it prints none.
+ */
+export function dueDateIn(summary: Record<string, unknown>): string | null {
+  const value = summary.due_date
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
+}
+
+/**
+ * What was paid towards a statement's bill after its statement date and up
+ * to its due date, from the card's side and the paying account's side,
+ * each payment once.
+ * @param tenantId - The household.
+ * @param statement - The statement.
+ * @param dueDate - Its due date.
+ * @returns The paise paid.
+ */
+export async function paidTowards(
+  tenantId: string,
+  statement: CardStatementRow,
+  dueDate: string
+): Promise<number> {
+  return alertRepository.sumBillPayments(
+    tenantId,
+    { id: statement.accountId, mask: statement.cardMask, institution: statement.cardInstitution },
+    statement.paysFromAccountId,
+    statement.periodEnd,
+    dueDate
+  )
+}

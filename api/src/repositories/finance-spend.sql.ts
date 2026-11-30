@@ -21,7 +21,7 @@ import { sql, type SQL } from 'drizzle-orm'
  */
 export function baseLinesCte(tenantId: string, from: string, to: string, extra?: SQL): SQL {
   return sql`
-    select t.account_id, t.member_id, t.category_id, t.merchant, t.posted_on, t.direction,
+    select t.id, t.account_id, t.member_id, t.category_id, t.merchant, t.posted_on, t.direction,
       t.amount_minor, t.flags,
       case when t.category_source = 'user' or c.kind = 'transfer' then c.kind end as user_kind
     from finance_transactions t
@@ -55,11 +55,11 @@ export const SPEND_EXPRESSION = sql`
  * @param tenantId - The household.
  * @param from - The first day, `YYYY-MM-DD`.
  * @param to - The last day, `YYYY-MM-DD`.
- * @param extra - An optional further filter on the line (alias `t`), starting with `and`.
- * @returns The select of `account_id, member_id, category_id, posted_on, flags, spend`.
+ * @param extra - An optional further filter on the line (alias `t`, its account `a`), starting with `and`.
+ * @returns The select of `id, account_id, member_id, category_id, posted_on, flags, spend`.
  */
 export function spendLinesCte(tenantId: string, from: string, to: string, extra?: SQL): SQL {
   return sql`
-    select account_id, member_id, category_id, posted_on, flags, ${SPEND_EXPRESSION} as spend
+    select id, account_id, member_id, category_id, posted_on, flags, ${SPEND_EXPRESSION} as spend
     from (${baseLinesCte(tenantId, from, to, extra)}) lines`
 }

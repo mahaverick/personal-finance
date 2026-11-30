@@ -798,3 +798,35 @@ export const EXPECTED_ITEM_SAVED_MESSAGE = 'Expected item saved.'
  */
 export const EXPECTED_ITEM_ONCE_OUTSIDE_MESSAGE =
   "A one-off date must fall within the item's start and end dates."
+
+/**
+ * The fewest, most and default days the forecast runs past today.
+ */
+export const FORECAST_DAYS = { min: 30, max: 180, default: 90 } as const
+
+/**
+ * How many days either side of an expected item's day a line may post and
+ * still be that occurrence.
+ */
+export const FORECAST_MATCH_DAYS = 5
+
+/**
+ * How far, in percent of the item's amount, a line's amount may differ and
+ * still be an occurrence of an item that names no merchant.
+ */
+export const FORECAST_MATCH_AMOUNT_PCT = 10
+
+/**
+ * The full months before the balance date that everyday spending averages.
+ */
+export const FORECAST_EVERYDAY_MONTHS = 3
+
+/**
+ * The average days in a month, which spreads a monthly amount over days.
+ */
+export const FORECAST_DAYS_PER_MONTH = 30.44
+
+/**
+ * How many recent card bills an estimated bill averages.
+ */
+export const FORECAST_CARD_BILL_HISTORY = 3

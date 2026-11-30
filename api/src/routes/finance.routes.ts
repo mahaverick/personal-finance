@@ -15,6 +15,7 @@ import { RATE_LIMITS } from '@/constants/rate-limit.constants'
 import { financeAccountController } from '@/controllers/finance-account.controller'
 import { financeBudgetController } from '@/controllers/finance-budget.controller'
 import { financeExpectedItemController } from '@/controllers/finance-expected-item.controller'
+import { financeForecastController } from '@/controllers/finance-forecast.controller'
 import { financeHoldingsController } from '@/controllers/finance-holdings.controller'
 import { financeSpendTargetController } from '@/controllers/finance-spend-target.controller'
 import { financeStatementController } from '@/controllers/finance-statement.controller'
@@ -124,6 +125,7 @@ export function createFinanceRouter(): Router {
     writeLimiter,
     financeSpendTargetController.remove
   )
+  router.get('/forecast', financeForecastController.get)
   router.get('/expected-items', financeExpectedItemController.list)
   router.post(
     '/expected-items',

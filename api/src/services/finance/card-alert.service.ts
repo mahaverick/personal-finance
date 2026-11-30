@@ -43,6 +43,7 @@ import {
 } from '@/repositories/finance-alert.repository'
 import { UserMembershipRepository } from '@/repositories/user-membership.repository'
 import { withTransaction } from '@/services/database.service'
+import { amountIn, dueDateIn, paidTowards } from '@/services/finance/card-bill.service'
 import { appNameFor, MISSING_FIRST_NAME_FALLBACK } from '@/services/frontend-links.service'
 import { logger } from '@/services/logger.service'
 import {
@@ -180,27 +181,6 @@ function isHistorical(dueDate: string | null, statementDate: string, today: stri
 }
 
 /**
- * A whole number of paise from a statement summary.
- * @param summary - The summary.
- * @param key - The figure.
- * @returns The amount, or undefined when absent or not a whole number.
- */
-function amountIn(summary: Record<string, unknown>, key: string): number | undefined {
-  const value = summary[key]
-  return typeof value === 'number' && Number.isSafeInteger(value) ? value : undefined
-}
-
-/**
- * The due date a card summary prints.
- * @param summary - The summary.
- * @returns `YYYY-MM-DD`, or null when it prints none.
- */
-function dueDateIn(summary: Record<string, unknown>): string | null {
-  const value = summary.due_date
-  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
-}
-
-/**
  * An alert about to be recorded.
  */
 interface Candidate {
@@ -217,29 +197,6 @@ interface Candidate {
  */
 function cardOf(statement: CardStatementRow): { name: string; mask: string } {
   return { name: statement.cardName, mask: statement.cardMask }
-}
-
-/**
- * What was paid towards a statement's bill after its statement date and up
- * to its due date, from the card's side and the paying account's side,
- * each payment once.
- * @param tenantId - The household.
- * @param statement - The statement.
- * @param dueDate - Its due date.
- * @returns The paise paid.
- */
-async function paidTowards(
-  tenantId: string,
-  statement: CardStatementRow,
-  dueDate: string
-): Promise<number> {
-  return alertRepository.sumBillPayments(
-    tenantId,
-    { id: statement.accountId, mask: statement.cardMask, institution: statement.cardInstitution },
-    statement.paysFromAccountId,
-    statement.periodEnd,
-    dueDate
-  )
 }
 
 /**

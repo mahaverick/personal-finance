@@ -24,6 +24,7 @@ import {
   EXPECTED_ITEM_ONCE_OUTSIDE_MESSAGE,
   EXPECTED_ITEM_PERIOD_INVALID_MESSAGE,
   EXPECTED_ITEM_STATUSES,
+  FORECAST_DAYS,
   SPEND_TARGET_EXCLUDED_MAX,
   SPEND_TARGET_NAME_MAX_LENGTH,
   SPEND_TARGET_PERIOD_INVALID_MESSAGE,
@@ -633,3 +634,16 @@ export const updateExpectedItemSchema = z
  * The validated expected item update.
  */
 export type UpdateExpectedItemInput = z.output<typeof updateExpectedItemSchema>
+
+/**
+ * `GET /finance/forecast` query: how many days past today the forecast runs,
+ * 30 to 180, 90 when absent.
+ */
+export const forecastQuerySchema = z.strictObject({
+  days: z.coerce
+    .number({ error: 'days must be a whole number.' })
+    .int('days must be a whole number.')
+    .min(FORECAST_DAYS.min, `days must be at least ${FORECAST_DAYS.min}.`)
+    .max(FORECAST_DAYS.max, `days must be at most ${FORECAST_DAYS.max}.`)
+    .default(FORECAST_DAYS.default),
+})
