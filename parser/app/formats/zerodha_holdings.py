@@ -7,6 +7,7 @@ cell's decimal text, never from float arithmetic. Combined is a cross-check only
 
 import datetime as dt
 import re
+import weakref
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
@@ -47,8 +48,15 @@ def _text(v: Any) -> str:
     return v.strip() if isinstance(v, str) else ""
 
 
+_ROWS: "weakref.WeakKeyDictionary[Worksheet, list[list[Any]]]" = weakref.WeakKeyDictionary()
+
+
 def _cells(ws: Worksheet) -> list[list[Any]]:
-    return [list(r) for r in ws.iter_rows(values_only=True)]
+    """A sheet's rows, materialised once per worksheet (detect and parse share them)."""
+    rows = _ROWS.get(ws)
+    if rows is None:
+        rows = _ROWS[ws] = [list(r) for r in ws.iter_rows(values_only=True)]
+    return rows
 
 
 def _find(rows: list[list[Any]], pred) -> tuple[int, int] | None:  # type: ignore[no-untyped-def]

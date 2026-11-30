@@ -149,3 +149,20 @@ def test_mismatched_as_of_between_sheets_raises() -> None:
     wb["Mutual Funds"]["B11"] = "Mutual Funds Holdings Statement as on 2026-10-01"
     with pytest.raises(ParseError):
         z.parse(wb)
+
+
+def test_rows_materialised_once_per_sheet(monkeypatch: pytest.MonkeyPatch) -> None:
+    wb = wb_of(simple())
+    ws = wb["Equity"]
+    calls = 0
+    orig = type(ws).iter_rows
+
+    def counting(self, *a, **k):  # type: ignore[no-untyped-def]
+        nonlocal calls
+        calls += self is ws
+        return orig(self, *a, **k)
+
+    monkeypatch.setattr(type(ws), "iter_rows", counting)
+    assert z.detect(wb)
+    z.parse(wb)
+    assert calls == 1

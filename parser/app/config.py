@@ -26,6 +26,8 @@ XLSX_MAX_UNCOMPRESSED_BYTES = 20 * 1024 * 1024
 XLSX_MAX_MEMBERS = 200
 # Rows per sheet, checked after load.
 XLSX_MAX_ROWS = 5000
+# Columns per sheet: a stray far-right cell would otherwise materialise millions of cells.
+XLSX_MAX_COLUMNS = 64
 
 
 def max_body_bytes() -> int:

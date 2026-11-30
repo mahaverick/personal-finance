@@ -69,3 +69,15 @@ def test_external_entity_not_resolved(tmp_path) -> None:
     evil = (b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file://' + str(secret).encode()
             + b'">]>' + sheet.split(b"?>", 1)[-1].replace(b"<sheetData>", b"<sheetData>&e;", 1))
     assert code_of(rewrite(data, "xl/worksheets/sheet1.xml", evil)) == "unsupported_format"
+
+
+def test_rejects_far_right_cell_quickly() -> None:
+    import time
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(simple()))
+    wb["Equity"]["XFD10"] = 1
+    buf = io.BytesIO()
+    wb.save(buf)
+    t = time.monotonic()
+    assert code_of(buf.getvalue()) == "file_too_large"
+    assert time.monotonic() - t < 2

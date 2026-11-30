@@ -45,6 +45,9 @@ def open_xlsx(data: bytes, workdir: str) -> Workbook:
         )
     except Exception:  # noqa: BLE001 - bad XML, forbidden entities, not a workbook
         raise ParseError("unsupported_format") from None
-    if any(ws.max_row > config.XLSX_MAX_ROWS for ws in wb.worksheets):
+    if any(
+        ws.max_row > config.XLSX_MAX_ROWS or ws.max_column > config.XLSX_MAX_COLUMNS
+        for ws in wb.worksheets
+    ):
         raise ParseError("file_too_large")
     return wb
