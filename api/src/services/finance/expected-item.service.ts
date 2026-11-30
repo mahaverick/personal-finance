@@ -7,6 +7,7 @@ import {
   EXPECTED_ITEM_ACCOUNT_INVALID_MESSAGE,
   EXPECTED_ITEM_CATEGORY_INVALID_MESSAGE,
   EXPECTED_ITEM_DEFAULT_STATUSES,
+  EXPECTED_ITEM_ONCE_OUTSIDE_MESSAGE,
   EXPECTED_ITEM_PERIOD_INVALID_MESSAGE,
   FINANCE_ALERT_TIME_ZONE,
   type ExpectedItemDirection,
@@ -192,6 +193,13 @@ export async function updateExpectedItem(
     const endsOn = input.endsOn === undefined ? current.endsOn : input.endsOn
     if (endsOn !== null && endsOn < startsOn) {
       throw fieldError('endsOn', EXPECTED_ITEM_PERIOD_INVALID_MESSAGE)
+    }
+    const schedule = input.schedule ?? current.schedule
+    if (
+      schedule.kind === 'once' &&
+      (schedule.on < startsOn || (endsOn !== null && schedule.on > endsOn))
+    ) {
+      throw fieldError('schedule', EXPECTED_ITEM_ONCE_OUTSIDE_MESSAGE)
     }
     if (input.accountId !== undefined && input.accountId !== current.accountId) {
       await assertAccountValid(tenantId, input.accountId, tx)

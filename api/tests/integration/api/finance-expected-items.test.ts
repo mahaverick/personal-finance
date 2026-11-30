@@ -313,6 +313,36 @@ describe('finance expected items', () => {
     expect(sameDay.status).toBe(201)
   })
 
+  it('rejects_once_outside_period', async () => {
+    const h = await home()
+    const once = { kind: 'once', on: '2027-02-10' }
+    const ok = await createItem(h, { schedule: once, startsOn: '2027-02-10', endsOn: '2027-02-10' })
+    const id = data<{ id: string }>(ok).id
+
+    const before = await createItem(h, { schedule: once, startsOn: '2027-02-11' })
+    const after = await createItem(h, {
+      schedule: once,
+      startsOn: '2027-01-01',
+      endsOn: '2027-02-09',
+    })
+    const movedOut = await patchItem(h, id, { schedule: { kind: 'once', on: '2027-03-01' } })
+    const periodMovedOut = await patchItem(h, id, {
+      startsOn: '2027-02-10',
+      endsOn: '2027-02-10',
+      schedule: { kind: 'once', on: '2027-02-10' },
+    })
+    const endsMoved = await patchItem(h, id, { startsOn: '2027-02-11', endsOn: null })
+    const movedIn = await patchItem(h, id, { schedule: { kind: 'once', on: '2027-02-10' } })
+
+    expect(ok.status).toBe(201)
+    for (const response of [before, after, movedOut, endsMoved]) {
+      expect(response.status).toBe(400)
+      expect(errors(response).schedule).toHaveLength(1)
+    }
+    expect(periodMovedOut.status).toBe(200)
+    expect(movedIn.status).toBe(200)
+  })
+
   it('viewer_cannot_write', async () => {
     const h = await home()
     const viewer = await createTrackedUser()

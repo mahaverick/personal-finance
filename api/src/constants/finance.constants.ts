@@ -792,3 +792,9 @@ export const EXPECTED_ITEM_PERIOD_INVALID_MESSAGE = 'endsOn must not be before s
  * Shown after an expected item is saved.
  */
 export const EXPECTED_ITEM_SAVED_MESSAGE = 'Expected item saved.'
+
+/**
+ * Shown when a one-off expected item's day is outside the item's start and end days.
+ */
+export const EXPECTED_ITEM_ONCE_OUTSIDE_MESSAGE =
+  "A one-off date must fall within the item's start and end dates."

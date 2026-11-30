@@ -21,6 +21,7 @@ import {
   EXPECTED_ITEM_DIRECTIONS,
   EXPECTED_ITEM_MERCHANT_MAX_LENGTH,
   EXPECTED_ITEM_NAME_MAX_LENGTH,
+  EXPECTED_ITEM_ONCE_OUTSIDE_MESSAGE,
   EXPECTED_ITEM_PERIOD_INVALID_MESSAGE,
   EXPECTED_ITEM_STATUSES,
   SPEND_TARGET_EXCLUDED_MAX,
@@ -587,6 +588,13 @@ export const createExpectedItemSchema = z
     message: EXPECTED_ITEM_PERIOD_INVALID_MESSAGE,
     path: ['endsOn'],
   })
+  .refine(
+    (body) =>
+      body.schedule.kind !== 'once' ||
+      (body.schedule.on >= body.startsOn &&
+        (body.endsOn === null || body.schedule.on <= body.endsOn)),
+    { message: EXPECTED_ITEM_ONCE_OUTSIDE_MESSAGE, path: ['schedule'] }
+  )
 
 /**
  * The validated expected item create.
