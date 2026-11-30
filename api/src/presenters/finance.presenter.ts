@@ -7,6 +7,7 @@ import type { FinanceBudget } from '@/database/models/finance-budget.model'
 import type { FinanceCategory } from '@/database/models/finance-category.model'
 import type { FinanceMember } from '@/database/models/finance-member.model'
 import type { FinanceRule } from '@/database/models/finance-rule.model'
+import type { FinanceSpendTarget } from '@/database/models/finance-spend-target.model'
 import type { FinanceStatement } from '@/database/models/finance-statement.model'
 import type { FinanceTransaction } from '@/database/models/finance-transaction.model'
 
@@ -272,6 +273,40 @@ export function presentFinanceBudget(row: FinanceBudget): FinanceBudgetView {
     memberId: row.memberId,
     amountMinor: row.amountMinor,
     warnPct: row.warnPct,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  }
+}
+
+/**
+ * A spend target as the API shows it, without its progress.
+ */
+export interface FinanceSpendTargetView {
+  id: string
+  accountId: string
+  name: string
+  amountMinor: number
+  startsOn: string
+  endsOn: string
+  excludedCategoryIds: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+/**
+ * Present a spend target.
+ * @param row - The row.
+ * @returns The view.
+ */
+export function presentFinanceSpendTarget(row: FinanceSpendTarget): FinanceSpendTargetView {
+  return {
+    id: row.id,
+    accountId: row.accountId,
+    name: row.name,
+    amountMinor: row.amountMinor,
+    startsOn: row.startsOn,
+    endsOn: row.endsOn,
+    excludedCategoryIds: row.excludedCategoryIds,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }

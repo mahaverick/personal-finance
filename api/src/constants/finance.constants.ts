@@ -650,3 +650,46 @@ export const BUDGET_SPEND_ACCOUNT_KINDS = ['savings', 'credit_card', 'prepaid'] 
  * Shown after a budget is saved.
  */
 export const BUDGET_SAVED_MESSAGE = 'Budget saved.'
+
+/**
+ * The account kinds a spend target may be set on: a card's retention or
+ * fee-waiver criterion, or a savings account's.
+ */
+export const SPEND_TARGET_ACCOUNT_KINDS = ['credit_card', 'savings'] as const
+
+/**
+ * Shown when a spend target's account is not a live card or savings account of the household.
+ */
+export const SPEND_TARGET_ACCOUNT_INVALID_MESSAGE =
+  'Choose a credit card or savings account from this household.'
+
+/**
+ * Shown when a spend target excludes a category that is not the household's.
+ */
+export const SPEND_TARGET_CATEGORY_INVALID_MESSAGE =
+  'Choose categories from this household to leave out.'
+
+/**
+ * Shown when a spend target ends on or before the day it starts.
+ */
+export const SPEND_TARGET_PERIOD_INVALID_MESSAGE = 'endsOn must be after startsOn.'
+
+/**
+ * Most categories one spend target may leave out.
+ */
+export const SPEND_TARGET_EXCLUDED_MAX = 50
+
+/**
+ * Days in the window the recent monthly pace is read over.
+ */
+export const SPEND_TARGET_RECENT_DAYS = 90
+
+/**
+ * The longest spend target name, in characters.
+ */
+export const SPEND_TARGET_NAME_MAX_LENGTH = 80
+
+/**
+ * Shown after a spend target is saved.
+ */
+export const SPEND_TARGET_SAVED_MESSAGE = 'Spend target saved.'

@@ -15,6 +15,7 @@ import { RATE_LIMITS } from '@/constants/rate-limit.constants'
 import { financeAccountController } from '@/controllers/finance-account.controller'
 import { financeBudgetController } from '@/controllers/finance-budget.controller'
 import { financeHoldingsController } from '@/controllers/finance-holdings.controller'
+import { financeSpendTargetController } from '@/controllers/finance-spend-target.controller'
 import { financeStatementController } from '@/controllers/finance-statement.controller'
 import { financeSummaryController } from '@/controllers/finance-summary.controller'
 import { financeTransactionController } from '@/controllers/finance-transaction.controller'
@@ -101,6 +102,25 @@ export function createFinanceRouter(): Router {
     requireJsonContentType,
     writeLimiter,
     financeBudgetController.remove
+  )
+  router.get('/spend-targets', financeSpendTargetController.list)
+  router.post(
+    '/spend-targets',
+    requireJsonContentType,
+    writeLimiter,
+    financeSpendTargetController.create
+  )
+  router.patch(
+    '/spend-targets/:id',
+    requireJsonContentType,
+    writeLimiter,
+    financeSpendTargetController.update
+  )
+  router.delete(
+    '/spend-targets/:id',
+    requireJsonContentType,
+    writeLimiter,
+    financeSpendTargetController.remove
   )
   router.get('/settings', financeTransactionController.settings)
 

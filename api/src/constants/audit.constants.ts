@@ -431,6 +431,19 @@ export const AUDIT_ACTIONS = {
     metadata: z.strictObject({ changed: changedFields }),
   },
   'finance.budget_deleted': { target: 'finance_budget', metadata: z.strictObject({}) },
+  // A member set a spend target; the amount is never recorded.
+  'finance.spend_target_created': {
+    target: 'finance_spend_target',
+    metadata: z.strictObject({ accountId: id }),
+  },
+  'finance.spend_target_updated': {
+    target: 'finance_spend_target',
+    metadata: z.strictObject({ changed: changedFields }),
+  },
+  'finance.spend_target_deleted': {
+    target: 'finance_spend_target',
+    metadata: z.strictObject({}),
+  },
   // Staff edited a plan's name, description or entitlements; `affected` counts the tenants on it by stored state.
   'plan.updated': {
     target: 'plan',
