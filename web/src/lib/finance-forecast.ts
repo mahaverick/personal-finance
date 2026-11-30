@@ -190,7 +190,7 @@ export function balanceAfter(
 export function warningText(warning: ForecastWarning, account: AccountForecast): string {
   const left = signedInr(warning.amountMinor)
   if (warning.kind === 'below_zero') {
-    return `${account.name} goes below zero on ${formatDay(warning.on)} (${left}) — move money before then.`
+    return `${account.name} goes below zero around ${formatDay(warning.on)} (${left}) — move money before then.`
   }
   const bill = account.events.find(
     (event) =>
@@ -275,4 +275,48 @@ export function expectedItemFormValues(
     startsOn: item?.startsOn ?? today,
     endsOn: item?.endsOn ?? '',
   }
+}
+
+/**
+ * The warnings for the series being shown, so a card never warns about a
+ * shortfall its own figures do not have: `below_zero` on the first day whose
+ * shown balance is under zero, and `card_bill_not_covered` for each card bill
+ * whose shown balance after it is under zero.
+ * @param account - The account's forecast.
+ * @param includeEveryday - Whether everyday spending is taken off.
+ */
+export function warningsFor(account: AccountForecast, includeEveryday: boolean): ForecastWarning[] {
+  const warnings: ForecastWarning[] = []
+  const first = account.days.find(
+    (day) => (includeEveryday ? day.balanceMinor : day.balanceWithoutEverydayMinor) < 0
+  )
+  if (first !== undefined) {
+    warnings.push({
+      kind: 'below_zero',
+      on: first.on,
+      amountMinor: includeEveryday ? first.balanceMinor : first.balanceWithoutEverydayMinor,
+      cardAccountId: null,
+    })
+  }
+  for (const event of account.events) {
+    const left = balanceAfter(account, event, includeEveryday)
+    if (event.kind !== 'expected' && left < 0) {
+      warnings.push({
+        kind: 'card_bill_not_covered',
+        on: event.on,
+        amountMinor: left,
+        cardAccountId: event.cardAccountId,
+      })
+    }
+  }
+  return warnings
+}
+
+/**
+ * A key for an event that two same-named events on one day do not share.
+ * @param event - The event.
+ * @param index - Its place in the account's events.
+ */
+export function eventKey(event: ForecastEvent, index: number): string {
+  return `${event.on}-${event.itemId ?? event.cardAccountId ?? event.name}-${index}`
 }

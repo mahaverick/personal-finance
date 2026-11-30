@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { balanceAfter, eventAmount, eventName, signedInr } from '@/lib/finance-forecast'
+import { balanceAfter, eventAmount, eventKey, eventName, signedInr } from '@/lib/finance-forecast'
 import { formatDay } from '@/lib/finance-holdings'
 import { cn } from '@/lib/utils'
 import type { AccountForecast } from '@/types/finance.types'
@@ -35,11 +35,11 @@ export function ForecastEvents({
   return (
     <div className="grid min-w-0 gap-2">
       <ul aria-label="Upcoming" className="grid min-w-0 divide-y">
-        {shown.map((event) => {
+        {shown.map((event, index) => {
           const balance = balanceAfter(account, event, includeEveryday)
           return (
             <li
-              key={`${event.on}-${event.name}`}
+              key={eventKey(event, index)}
               className="grid min-w-0 gap-x-3 gap-y-0.5 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto]"
             >
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">

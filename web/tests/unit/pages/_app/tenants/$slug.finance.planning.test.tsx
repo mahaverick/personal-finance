@@ -15,6 +15,7 @@ import {
   FINANCE_EXPECTED_ITEMS,
   FINANCE_FORECAST,
   FINANCE_MEMBERS,
+  salaryForecast,
 } from '@/tests/fixtures/finance'
 import { TENANT_ID } from '@/tests/fixtures/ids'
 import { listPage } from '@/tests/fixtures/list-page'
@@ -172,7 +173,11 @@ describe('the Planning page', () => {
     expect(within(summary).getByText('₹1,20,000.00')).toBeVisible()
     // The lowest point is the end of the 90 days.
     expect(within(summary).getAllByText('−₹1,27,000.00')).toHaveLength(2)
-    // The warning is words, and names the bill as an estimate.
+    // The line goes below zero, which is warned of in words as well as the bill.
+    expect(
+      within(card).getByText(/Salary account goes below zero around 5 Jan 2027 \(−₹/)
+    ).toBeVisible()
+    // The bill's warning names it as an estimate.
     expect(
       within(card).getByText(
         'Shopping card bill (estimated, ₹42,000.00, due 5 Jan 2027) leaves −₹37,000.00 in Salary account — move money before then.'
@@ -215,8 +220,22 @@ describe('the Planning page', () => {
     const upcoming = within(card).getByRole('list', { name: 'Upcoming' })
     const bill = within(upcoming).getByText('Shopping card bill (estimated)').closest('li')!
     expect(within(bill).getByText('₹53,000.00')).toBeVisible()
-    // The warning stays: it is the cautious reading.
-    expect(within(card).getByText(/leaves −₹37,000.00/)).toBeVisible()
+    // The warnings follow the series shown: without everyday spending nothing goes below zero.
+    expect(within(card).queryByText(/leaves/)).toBeNull()
+    expect(within(card).queryByText(/goes below zero/)).toBeNull()
+  })
+
+  it('warns of going below zero before a bill, next to the bill warning', async () => {
+    mockPlanning({ forecast: { ...FINANCE_FORECAST, accounts: [salaryForecast(400000)] } })
+    renderAppAt('/tenants/acme/finance/planning')
+
+    const card = await screen.findByRole('region', { name: 'Salary account forecast' })
+    expect(
+      within(card).getByText(/Salary account goes below zero around 14 Dec 2026 \(−₹/)
+    ).toBeVisible()
+    expect(
+      within(card).getByText(/Shopping card bill \(estimated, ₹42,000.00, due 5 Jan 2027\) leaves/)
+    ).toBeVisible()
   })
 
   it('everyday=0 in the URL starts with it off, and anything else means on', async () => {
@@ -438,5 +457,67 @@ describe('the Planning page', () => {
     renderAppAt('/tenants/acme/finance/planning')
 
     expect(await screen.findByText(/No savings account has a statement yet/)).toBeVisible()
+  })
+
+  it('delete_confirmation_lapses: blur, a failed delete and five seconds each reset it', async () => {
+    const seen = mockPlanning()
+    server.use(
+      http.delete(`${FINANCE}/expected-items/:id`, () =>
+        HttpResponse.json({ success: false, message: 'No.', statusCode: 500 }, { status: 500 })
+      )
+    )
+    const user = userEvent.setup()
+    renderAppAt('/tenants/acme/finance/planning')
+
+    await user.click(await screen.findByRole('button', { name: 'Delete TEST RENT' }))
+    expect(screen.getByRole('button', { name: 'Confirm delete TEST RENT' })).toBeVisible()
+    // Moving on resets it.
+    await user.tab()
+    expect(await screen.findByRole('button', { name: 'Delete TEST RENT' })).toBeVisible()
+
+    // A failed delete resets it.
+    await user.click(screen.getByRole('button', { name: 'Delete TEST RENT' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm delete TEST RENT' }))
+    expect(await screen.findByRole('button', { name: 'Delete TEST RENT' })).toBeVisible()
+    expect(seen.deletes).toEqual([])
+
+    // Left alone, it lapses.
+    await user.click(screen.getByRole('button', { name: 'Delete TEST RENT' }))
+    expect(screen.getByRole('button', { name: 'Confirm delete TEST RENT' })).toBeVisible()
+    await waitFor(
+      () => expect(screen.getByRole('button', { name: 'Delete TEST RENT' })).toBeVisible(),
+      { timeout: 7000 }
+    )
+  }, 20_000)
+
+  it('shows a server error on the schedule in the form', async () => {
+    mockPlanning()
+    server.use(
+      http.post(`${FINANCE}/expected-items`, () =>
+        HttpResponse.json(
+          {
+            success: false,
+            message: 'Invalid.',
+            statusCode: 400,
+            errors: { schedule: ['A one-off date must fall within the start and end dates.'] },
+          },
+          { status: 400 }
+        )
+      )
+    )
+    const user = userEvent.setup()
+    renderAppAt('/tenants/acme/finance/planning')
+
+    await user.click(await screen.findByRole('button', { name: 'Add expected item' }))
+    await user.type(await screen.findByLabelText('Name'), 'TEST WATER')
+    await user.click(screen.getByRole('combobox', { name: 'Account' }))
+    await user.click(await screen.findByRole('option', { name: 'Salary account ··1234' }))
+    await user.type(screen.getByLabelText('Amount (₹)'), '100')
+    await user.type(screen.getByLabelText('Day of the month'), '5')
+    await user.click(screen.getByRole('button', { name: 'Add expected item', hidden: false }))
+
+    expect(
+      await screen.findByText('A one-off date must fall within the start and end dates.')
+    ).toBeVisible()
   })
 })

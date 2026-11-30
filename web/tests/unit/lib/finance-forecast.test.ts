@@ -2,12 +2,17 @@ import { describe, expect, it } from 'vite-plus/test'
 import {
   eventAmount,
   eventName,
+  balanceAfter,
+  eventKey,
   scheduleLabel,
   seriesFor,
   signedInr,
+  summaryFor,
+  warningsFor,
   warningText,
 } from '@/lib/finance-forecast'
-import { FINANCE_FORECAST } from '@/tests/fixtures/finance'
+import { FINANCE_FORECAST, salaryForecast } from '@/tests/fixtures/finance'
+import type { AccountForecast } from '@/types/finance.types'
 
 describe('scheduleLabel', () => {
   it('schedule_label', () => {
@@ -69,6 +74,119 @@ describe('warningText', () => {
         { kind: 'below_zero', on: '2027-01-20', amountMinor: -100000, cardAccountId: null },
         account
       )
-    ).toBe('Salary account goes below zero on 20 Jan 2027 (−₹1,000.00) — move money before then.')
+    ).toBe(
+      'Salary account goes below zero around 20 Jan 2027 (−₹1,000.00) — move money before then.'
+    )
+  })
+})
+
+/**
+ * A hand-written account, worked out on paper and not by the arithmetic that
+ * builds the fixture. Everyday spending is 10,000 paise a day; the start is
+ * 100,000 on 1 Jan; rent of 50,000 falls on 3 Jan and a card bill of 70,000
+ * on 4 Jan. With everyday spending the days close at 100,000, 90,000, 30,000,
+ * -50,000, -60,000; without it at 100,000, 100,000, 50,000, -20,000, -20,000.
+ */
+const HAND: AccountForecast = {
+  accountId: 'a',
+  name: 'Hand account',
+  startBalanceMinor: 100000,
+  startOn: '2026-01-01',
+  lowestMinor: -60000,
+  lowestOn: '2026-01-05',
+  endMinor: -60000,
+  everydayDailyMinor: 10000,
+  days: [
+    { on: '2026-01-01', balanceMinor: 100000, balanceWithoutEverydayMinor: 100000 },
+    { on: '2026-01-02', balanceMinor: 90000, balanceWithoutEverydayMinor: 100000 },
+    { on: '2026-01-03', balanceMinor: 30000, balanceWithoutEverydayMinor: 50000 },
+    { on: '2026-01-04', balanceMinor: -50000, balanceWithoutEverydayMinor: -20000 },
+    { on: '2026-01-05', balanceMinor: -60000, balanceWithoutEverydayMinor: -20000 },
+  ],
+  events: [
+    {
+      on: '2026-01-03',
+      kind: 'expected',
+      name: 'Rent',
+      itemId: 'i1',
+      cardAccountId: null,
+      direction: 'outflow',
+      amountMinor: 50000,
+      balanceAfterMinor: 40000,
+    },
+    {
+      on: '2026-01-04',
+      kind: 'card_bill',
+      name: 'Card bill',
+      itemId: null,
+      cardAccountId: 'c1',
+      direction: 'outflow',
+      amountMinor: 70000,
+      balanceAfterMinor: -40000,
+    },
+  ],
+  warnings: [],
+}
+
+describe('balanceAfter, worked by hand', () => {
+  it('is the API figure with everyday spending, and puts back what was taken off without it', () => {
+    // Rent day 3: after day 2's everyday the account held 90000; 90000 - 50000 = 40000.
+    expect(balanceAfter(HAND, HAND.events[0]!, true)).toBe(40000)
+    // Without everyday spending: 100000 - 50000 = 50000.
+    expect(balanceAfter(HAND, HAND.events[0]!, false)).toBe(50000)
+    // Bill day 4 without it: 100000 - 50000 - 70000 = -20000.
+    expect(balanceAfter(HAND, HAND.events[1]!, false)).toBe(-20000)
+  })
+})
+
+describe('summaryFor without everyday spending', () => {
+  it('reads the lowest and end from the series without it', () => {
+    expect(summaryFor(HAND, false)).toEqual({
+      startMinor: 100000,
+      lowestMinor: -20000,
+      lowestOn: '2026-01-04',
+      endMinor: -20000,
+    })
+    expect(summaryFor(HAND, true).lowestMinor).toBe(-60000)
+  })
+})
+
+describe('warningsFor', () => {
+  it('warns of the first day below zero and of each card bill that leaves less than zero', () => {
+    expect(warningsFor(HAND, true)).toEqual([
+      { kind: 'below_zero', on: '2026-01-04', amountMinor: -50000, cardAccountId: null },
+      { kind: 'card_bill_not_covered', on: '2026-01-04', amountMinor: -40000, cardAccountId: 'c1' },
+    ])
+  })
+
+  it('judges the series being shown: without everyday spending the bill still leaves -20000', () => {
+    expect(warningsFor(HAND, false)).toEqual([
+      { kind: 'below_zero', on: '2026-01-04', amountMinor: -20000, cardAccountId: null },
+      { kind: 'card_bill_not_covered', on: '2026-01-04', amountMinor: -20000, cardAccountId: 'c1' },
+    ])
+  })
+
+  it('has none for an account that stays above zero in the shown series', () => {
+    const fixture = FINANCE_FORECAST.accounts[0]!
+    expect(warningsFor(fixture, false)).toEqual([])
+    expect(warningsFor(fixture, true).map((warning) => warning.kind)).toEqual([
+      'below_zero',
+      'card_bill_not_covered',
+    ])
+  })
+
+  it('warns of the zero crossing before a later bill, on its own day', () => {
+    // 4,000 a day: 95,000 after rent is gone by day 24 (14 Dec), well before the 5 Jan bill.
+    const heavy = salaryForecast(400000)
+    const [zero, bill] = warningsFor(heavy, true)
+    expect(zero).toMatchObject({ kind: 'below_zero', on: '2026-12-14' })
+    expect(bill).toMatchObject({ kind: 'card_bill_not_covered', on: '2027-01-05' })
+  })
+})
+
+describe('eventKey', () => {
+  it('differs for two same-named events on one day', () => {
+    const rent = HAND.events[0]!
+    expect(eventKey(rent, 0)).not.toBe(eventKey(rent, 1))
   })
 })

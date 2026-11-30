@@ -1,7 +1,7 @@
 import { ForecastChart } from '@/components/features/finance/forecast-chart'
 import { ForecastEvents } from '@/components/features/finance/forecast-events'
 import { Note } from '@/components/shared/note'
-import { signedInr, summaryFor, warningText } from '@/lib/finance-forecast'
+import { signedInr, summaryFor, warningsFor, warningText } from '@/lib/finance-forecast'
 import { formatInr } from '@/lib/finance-format'
 import { formatDay } from '@/lib/finance-holdings'
 import { cn } from '@/lib/utils'
@@ -40,6 +40,7 @@ export function ForecastAccountCard({
   includeEveryday: boolean
 }) {
   const summary = summaryFor(account, includeEveryday)
+  const warnings = warningsFor(account, includeEveryday)
   const hasEstimatedStretch = account.startOn < today
   return (
     <section
@@ -69,9 +70,9 @@ export function ForecastAccountCard({
           {signedInr(summary.endMinor)}
         </Figure>
       </dl>
-      {account.warnings.length > 0 && (
+      {warnings.length > 0 && (
         <Note tone="warning">
-          {account.warnings.map((warning) => (
+          {warnings.map((warning) => (
             <span key={`${warning.kind}-${warning.on}-${warning.cardAccountId}`} className="block">
               {warningText(warning, account)}
             </span>

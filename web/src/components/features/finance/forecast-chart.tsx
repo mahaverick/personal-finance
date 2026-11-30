@@ -4,6 +4,7 @@ import { ChartContainer, type ChartConfig } from '@/components/ui/chart'
 import {
   balanceAfter,
   eventAmount,
+  eventKey,
   eventName,
   seriesFor,
   shortDay,
@@ -50,7 +51,7 @@ export function ForecastChart({
           <LineChart
             data={rows}
             accessibilityLayer={false}
-            margin={{ left: 0, right: 12, top: 12 }}
+            margin={{ left: 0, right: 12, top: 22 }}
           >
             <CartesianGrid vertical={false} />
             <XAxis
@@ -74,7 +75,7 @@ export function ForecastChart({
                 x={today}
                 stroke="var(--muted-foreground)"
                 strokeDasharray="2 3"
-                label={{ value: 'Today', position: 'insideTopLeft', fontSize: 11 }}
+                label={{ value: 'Today', position: 'top', offset: 2, fontSize: 11 }}
               />
             )}
             <Line
@@ -94,11 +95,11 @@ export function ForecastChart({
               isAnimationActive={false}
               connectNulls={false}
             />
-            {account.events.map((event) => {
+            {account.events.map((event, index) => {
               const y = balanceOn(event.on)
               return y === null ? null : (
                 <ReferenceDot
-                  key={`${event.on}-${event.name}`}
+                  key={eventKey(event, index)}
                   x={event.on}
                   y={y}
                   r={4}
@@ -121,8 +122,8 @@ export function ForecastChart({
           <td />
           <td>{signedInr(summary.startMinor)}</td>
         </tr>
-        {account.events.map((event) => (
-          <tr key={`${event.on}-${event.name}`}>
+        {account.events.map((event, index) => (
+          <tr key={eventKey(event, index)}>
             <th scope="row">{formatDay(event.on)}</th>
             <td>{eventName(event)}</td>
             <td>{eventAmount(event)}</td>

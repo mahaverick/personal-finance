@@ -350,14 +350,13 @@ function dayAfter(day: string, count: number): string {
  * The Salary account's forecast as the API answers on 30 Nov 2026 with the
  * last statement on 20 Nov: ₹1,20,000 then, rent out on 5 Dec, an estimated
  * card bill on 5 Jan, everyday spending of ₹2,000 a day (the stretch up to
- * today is estimated). With everyday spending the bill leaves the account
+ * today is estimated; heavier everyday spending crosses zero before the bill). With everyday spending the bill leaves the account
  * below zero; without it the account stays positive. Built by the same rules
  * as the engine, so the series, the events and the warning agree.
  */
-function salaryForecast(): Forecast['accounts'][number] {
+export function salaryForecast(everydayDailyMinor = 200000): Forecast['accounts'][number] {
   const startOn = '2026-11-20'
   const startBalanceMinor = 12000000
-  const everydayDailyMinor = 200000
   const planned: Omit<ForecastEvent, 'balanceAfterMinor'>[] = [
     {
       on: '2026-12-05',

@@ -185,6 +185,11 @@ function ExpectedItemForm({
               }}
             />
             <FormMessage />
+            {serverErrors.fieldErrors.schedule?.map((message) => (
+              <p key={message} role="alert" className="text-sm text-destructive">
+                {message}
+              </p>
+            ))}
           </FormItem>
         )}
       </FormField>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { BusyButton } from '@/components/shared/busy-button'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -9,6 +9,9 @@ import { toast } from '@/lib/toast'
 import { writeFailureMessage } from '@/lib/write-failure'
 import { useDeleteExpectedItem, useUpdateExpectedItem } from '@/queries/finance-forecast.queries'
 import type { ExpectedItem } from '@/types/finance.types'
+
+/** How long a first click on Delete waits for the second. */
+const CONFIRM_DELETE_MS = 5000
 
 /** What an item is, in one line: amount and direction, schedule, account, next day. */
 function ItemLine({ item }: { item: ExpectedItem }) {
@@ -106,6 +109,12 @@ function ConfirmedRow({
 }) {
   const remove = useDeleteExpectedItem(slug)
   const [confirming, setConfirming] = useState(false)
+  // A pending "Confirm delete" lapses after a few seconds, so a stray later click does not delete.
+  useEffect(() => {
+    if (!confirming) return
+    const timer = setTimeout(() => setConfirming(false), CONFIRM_DELETE_MS)
+    return () => clearTimeout(timer)
+  }, [confirming])
   /** Removes the item after the second click. */
   function deleteItem() {
     if (!confirming) {
@@ -114,7 +123,10 @@ function ConfirmedRow({
     }
     remove.mutate(item.id, {
       onSuccess: () => toast.success('Expected item deleted.'),
-      onError: (error) => toast.error(writeFailureMessage(error)),
+      onError: (error) => {
+        setConfirming(false)
+        toast.error(writeFailureMessage(error))
+      },
     })
   }
   return (
@@ -140,6 +152,7 @@ function ConfirmedRow({
             busyLabel="Deleting…"
             aria-label={confirming ? `Confirm delete ${item.name}` : `Delete ${item.name}`}
             onClick={deleteItem}
+            onBlur={() => setConfirming(false)}
           >
             {confirming ? 'Confirm delete' : 'Delete'}
           </BusyButton>
