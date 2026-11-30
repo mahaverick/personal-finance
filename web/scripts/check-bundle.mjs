@@ -126,8 +126,14 @@ import { build } from 'vite'
  * 2026-11-29: 605,220 -> 605,400 (CI measured 605,352). The IDFC FIRST and
  * Axis savings statement formats in the finance constants. No module joined
  * the first visit.
+ * 2026-11-30: 605,400 -> 606,500 (measured 606,355). The Holdings page: the
+ * `/finance/holdings` route entry with its preload-map names and its
+ * `asOf`/`memberId` search schema, the stream's key file naming the holdings
+ * query, and the ICICI card and Zerodha holdings formats in the finance
+ * constants. The page itself (`_slug.finance.holdings-*.js`) is only in the
+ * lazy import map; no page, table or upload module joined the first visit.
  */
-const ENTRY_BUDGET_BYTES = 605_400
+const ENTRY_BUDGET_BYTES = 606_500
 
 /**
  * A module inside one of the devtools packages, by its node_modules path. Module
