@@ -111,6 +111,7 @@ function StatementRow({
           <span className="flex flex-wrap items-center gap-2">
             <span>{period}</span>
             <StatusChip status={statement.status} />
+            {statement.superseded && <Badge variant="outline">Superseded</Badge>}
           </span>
         </ItemTitle>
         {account && (

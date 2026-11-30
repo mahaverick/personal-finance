@@ -92,6 +92,9 @@ export const FINANCE_STATEMENT_NAMES_MAX = 10
 /** The largest PDF the API takes, in bytes (15 MB). */
 export const STATEMENT_UPLOAD_MAX_BYTES = 15 * 1024 * 1024
 
+/** The media type of a holdings export, an `.xlsx` workbook. */
+export const XLSX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
 /** The upload's own timeout: a 15 MB body on a slow link outlasts the client's 30 s. */
 export const STATEMENT_UPLOAD_TIMEOUT_MS = 120_000
 

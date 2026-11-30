@@ -53,6 +53,7 @@ import {
   FINANCE_ACCOUNTS,
   FINANCE_CATEGORIES,
   FINANCE_MEMBERS,
+  FINANCE_HOLDINGS_EMPTY,
   FINANCE_SUMMARY,
   FINANCE_TRANSACTIONS,
   STATEMENT_IDS,
@@ -1362,6 +1363,9 @@ const worker = setupWorker(
   ),
   http.get('/api/v1/tenants/:slug/finance/settings', () =>
     ok({ aiCategorisationEnabled: false }, 'Finance settings retrieved.')
+  ),
+  http.get('/api/v1/tenants/:slug/finance/holdings', () =>
+    ok(FINANCE_HOLDINGS_EMPTY, 'Holdings retrieved.')
   ),
   http.get('/api/v1/tenants/:slug/finance/transactions', () =>
     ok(listPage(FINANCE_TRANSACTIONS), 'Transactions retrieved.')

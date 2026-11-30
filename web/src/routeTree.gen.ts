@@ -54,6 +54,7 @@ import { Route as AppSettingsWorkspaceSlugGeneralRouteImport } from './pages/_ap
 import { Route as AppSettingsWorkspaceSlugMembersRouteImport } from './pages/_app/settings/workspace.$slug.members'
 import { Route as AppTenantsSlugFinanceIndexRouteImport } from './pages/_app/tenants/$slug.finance.index'
 import { Route as AppTenantsSlugFinanceAccountsRouteImport } from './pages/_app/tenants/$slug.finance.accounts'
+import { Route as AppTenantsSlugFinanceHoldingsRouteImport } from './pages/_app/tenants/$slug.finance.holdings'
 import { Route as AppTenantsSlugFinanceStatementsRouteImport } from './pages/_app/tenants/$slug.finance.statements'
 import { Route as AppTenantsSlugFinanceTransactionsRouteImport } from './pages/_app/tenants/$slug.finance.transactions'
 
@@ -292,6 +293,12 @@ const AppTenantsSlugFinanceAccountsRoute =
     path: '/accounts',
     getParentRoute: () => AppTenantsSlugFinanceRoute,
   } as any)
+const AppTenantsSlugFinanceHoldingsRoute =
+  AppTenantsSlugFinanceHoldingsRouteImport.update({
+    id: '/holdings',
+    path: '/holdings',
+    getParentRoute: () => AppTenantsSlugFinanceRoute,
+  } as any)
 const AppTenantsSlugFinanceStatementsRoute =
   AppTenantsSlugFinanceStatementsRouteImport.update({
     id: '/statements',
@@ -347,6 +354,7 @@ export interface FileRoutesByFullPath {
   '/settings/workspace/$slug/general': typeof AppSettingsWorkspaceSlugGeneralRoute
   '/settings/workspace/$slug/members': typeof AppSettingsWorkspaceSlugMembersRoute
   '/tenants/$slug/finance/accounts': typeof AppTenantsSlugFinanceAccountsRoute
+  '/tenants/$slug/finance/holdings': typeof AppTenantsSlugFinanceHoldingsRoute
   '/tenants/$slug/finance/statements': typeof AppTenantsSlugFinanceStatementsRoute
   '/tenants/$slug/finance/transactions': typeof AppTenantsSlugFinanceTransactionsRoute
   '/settings/workspace/$slug/': typeof AppSettingsWorkspaceSlugIndexRoute
@@ -390,6 +398,7 @@ export interface FileRoutesByTo {
   '/settings/workspace/$slug/general': typeof AppSettingsWorkspaceSlugGeneralRoute
   '/settings/workspace/$slug/members': typeof AppSettingsWorkspaceSlugMembersRoute
   '/tenants/$slug/finance/accounts': typeof AppTenantsSlugFinanceAccountsRoute
+  '/tenants/$slug/finance/holdings': typeof AppTenantsSlugFinanceHoldingsRoute
   '/tenants/$slug/finance/statements': typeof AppTenantsSlugFinanceStatementsRoute
   '/tenants/$slug/finance/transactions': typeof AppTenantsSlugFinanceTransactionsRoute
   '/settings/workspace/$slug': typeof AppSettingsWorkspaceSlugIndexRoute
@@ -440,6 +449,7 @@ export interface FileRoutesById {
   '/_app/settings/workspace/$slug/general': typeof AppSettingsWorkspaceSlugGeneralRoute
   '/_app/settings/workspace/$slug/members': typeof AppSettingsWorkspaceSlugMembersRoute
   '/_app/tenants/$slug/finance/accounts': typeof AppTenantsSlugFinanceAccountsRoute
+  '/_app/tenants/$slug/finance/holdings': typeof AppTenantsSlugFinanceHoldingsRoute
   '/_app/tenants/$slug/finance/statements': typeof AppTenantsSlugFinanceStatementsRoute
   '/_app/tenants/$slug/finance/transactions': typeof AppTenantsSlugFinanceTransactionsRoute
   '/_app/settings/workspace/$slug/': typeof AppSettingsWorkspaceSlugIndexRoute
@@ -489,6 +499,7 @@ export interface FileRouteTypes {
     | '/settings/workspace/$slug/general'
     | '/settings/workspace/$slug/members'
     | '/tenants/$slug/finance/accounts'
+    | '/tenants/$slug/finance/holdings'
     | '/tenants/$slug/finance/statements'
     | '/tenants/$slug/finance/transactions'
     | '/settings/workspace/$slug/'
@@ -532,6 +543,7 @@ export interface FileRouteTypes {
     | '/settings/workspace/$slug/general'
     | '/settings/workspace/$slug/members'
     | '/tenants/$slug/finance/accounts'
+    | '/tenants/$slug/finance/holdings'
     | '/tenants/$slug/finance/statements'
     | '/tenants/$slug/finance/transactions'
     | '/settings/workspace/$slug'
@@ -581,6 +593,7 @@ export interface FileRouteTypes {
     | '/_app/settings/workspace/$slug/general'
     | '/_app/settings/workspace/$slug/members'
     | '/_app/tenants/$slug/finance/accounts'
+    | '/_app/tenants/$slug/finance/holdings'
     | '/_app/tenants/$slug/finance/statements'
     | '/_app/tenants/$slug/finance/transactions'
     | '/_app/settings/workspace/$slug/'
@@ -923,6 +936,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTenantsSlugFinanceAccountsRouteImport
       parentRoute: typeof AppTenantsSlugFinanceRoute
     }
+    '/_app/tenants/$slug/finance/holdings': {
+      id: '/_app/tenants/$slug/finance/holdings'
+      path: '/holdings'
+      fullPath: '/tenants/$slug/finance/holdings'
+      preLoaderRoute: typeof AppTenantsSlugFinanceHoldingsRouteImport
+      parentRoute: typeof AppTenantsSlugFinanceRoute
+    }
     '/_app/tenants/$slug/finance/statements': {
       id: '/_app/tenants/$slug/finance/statements'
       path: '/statements'
@@ -989,6 +1009,7 @@ const AppSettingsRouteWithChildren = AppSettingsRoute._addFileChildren(
 
 interface AppTenantsSlugFinanceRouteChildren {
   AppTenantsSlugFinanceAccountsRoute: typeof AppTenantsSlugFinanceAccountsRoute
+  AppTenantsSlugFinanceHoldingsRoute: typeof AppTenantsSlugFinanceHoldingsRoute
   AppTenantsSlugFinanceStatementsRoute: typeof AppTenantsSlugFinanceStatementsRoute
   AppTenantsSlugFinanceTransactionsRoute: typeof AppTenantsSlugFinanceTransactionsRoute
   AppTenantsSlugFinanceIndexRoute: typeof AppTenantsSlugFinanceIndexRoute
@@ -996,6 +1017,7 @@ interface AppTenantsSlugFinanceRouteChildren {
 
 const AppTenantsSlugFinanceRouteChildren: AppTenantsSlugFinanceRouteChildren = {
   AppTenantsSlugFinanceAccountsRoute: AppTenantsSlugFinanceAccountsRoute,
+  AppTenantsSlugFinanceHoldingsRoute: AppTenantsSlugFinanceHoldingsRoute,
   AppTenantsSlugFinanceStatementsRoute: AppTenantsSlugFinanceStatementsRoute,
   AppTenantsSlugFinanceTransactionsRoute:
     AppTenantsSlugFinanceTransactionsRoute,

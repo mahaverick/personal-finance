@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http } from 'msw'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -385,6 +385,65 @@ describe('the household Statements page', () => {
       await screen.findByText('notes.txt: Only PDF files can be uploaded.')
     ).toBeInTheDocument()
     expect(posts).toBe(0)
+  })
+
+  it('xlsx_accepted_only_for_broker', async () => {
+    const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    /** An `.xlsx` file of the spreadsheet type. */
+    const xlsx = (name: string) => new File(['x'], name, { type: XLSX })
+    const broker: FinanceAccount = {
+      ...FINANCE_ACCOUNTS[0]!,
+      id: '81000000-0000-4000-8000-0000000000b1',
+      institution: 'zerodha',
+      kind: 'broker',
+      statementFormat: 'zerodha_holdings',
+      name: 'Zerodha',
+      numberMask: '1234',
+    }
+    const types: string[] = []
+    server.use(
+      http.post(`${FINANCE}/accounts/:accountId/statements`, ({ request }) => {
+        types.push(request.headers.get('content-type') ?? '')
+        return ok({ ...testStatement(STATEMENT_IDS.uploaded), duplicate: false }, 'Uploaded.', 201)
+      })
+    )
+    const user = userEvent.setup({ applyAccept: false })
+
+    mockHousehold()
+    renderAppAt('/tenants/acme/finance/statements')
+    await user.upload(await screen.findByLabelText('Statement PDFs'), xlsx('holdings.xlsx'))
+    expect(
+      await screen.findByText('holdings.xlsx: Only PDF files can be uploaded.')
+    ).toBeInTheDocument()
+    expect(types).toEqual([])
+    cleanup()
+    queryClient.clear()
+
+    mockHousehold({ accounts: [broker] })
+    renderAppAt('/tenants/acme/finance/statements')
+    expect(
+      await screen.findByText('Zerodha Console → Portfolio → Holdings → Download (XLSX)')
+    ).toBeInTheDocument()
+    await user.upload(await screen.findByLabelText('Holdings export'), pdf('a.pdf'))
+    expect(
+      await screen.findByText('a.pdf: A broker account takes an .xlsx holdings export.')
+    ).toBeInTheDocument()
+    expect(types).toEqual([])
+    await user.upload(screen.getByLabelText('Holdings export'), xlsx('holdings.xlsx'))
+    await waitFor(() => expect(types).toEqual([XLSX]))
+  })
+
+  it('marks a superseded holdings snapshot', async () => {
+    mockHousehold({
+      statements: [
+        testStatement(STATEMENT_IDS.imported, { superseded: true }),
+        testStatement(STATEMENT_IDS.review),
+      ],
+    })
+    renderAppAt('/tenants/acme/finance/statements')
+
+    expect(await screen.findByText('Superseded')).toBeInTheDocument()
+    expect(screen.getAllByText('Superseded')).toHaveLength(1)
   })
 
   it('password_needed row links to the account password form', async () => {

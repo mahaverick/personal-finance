@@ -50,6 +50,8 @@ export interface FinanceStatement {
   periodStart: string | null
   periodEnd: string | null
   importedCount: number | null
+  /** A later upload for the same account and date replaced this holdings snapshot. */
+  superseded: boolean
   createdAt: string
   updatedAt: string
 }
@@ -146,4 +148,69 @@ export interface FinanceSummary {
   }[]
   byMonth: FinanceMonthTotals[]
   topMerchants: FinanceMerchantSpend[]
+}
+
+/** Invested, current and gain for a group of holdings, in paise. */
+export interface HoldingsTotals {
+  investedMinor: number
+  presentMinor: number
+  pnlMinor: number
+  pnlPct: number
+}
+
+/** One account's share of a merged holding. */
+export interface HoldingPart {
+  accountId: string
+  ownerMemberId: string | null
+  /** A decimal string. */
+  quantity: string
+  investedMinor: number
+  presentMinor: number
+}
+
+/** One holding, merged across the accounts that hold the same ISIN. Quantities are decimal strings. */
+export interface Holding {
+  isin: string
+  symbol: string
+  assetClass: 'equity' | 'mutual_fund'
+  sector: string | null
+  instrumentType: string | null
+  quantity: string
+  quantityLongTerm: string | null
+  quantityPledged: string
+  quantityDiscrepant: string
+  averagePriceMinor: number
+  lastPriceMinor: number
+  investedMinor: number
+  presentMinor: number
+  pnlMinor: number
+  pnlPct: number
+  /** Share of the view's total; the shares sum to 100. */
+  sharePct: number
+  parts: HoldingPart[]
+}
+
+/** One broker account's snapshot in a holdings view. */
+export interface HoldingsAccount {
+  accountId: string
+  name: string
+  ownerMemberId: string | null
+  ownerName: string | null
+  asOf: string
+  /** The snapshot is over 45 days old. */
+  stale: boolean
+  /** The export did not add up to its own totals. */
+  needsReview: boolean
+  /** The size of the largest difference, in paise; 0 unless `needsReview`. */
+  mismatchMinor: number
+}
+
+/** `GET /finance/holdings`. */
+export interface HoldingsView {
+  asOf: string | null
+  /** Snapshot dates to pick from, newest first. */
+  dates: string[]
+  accounts: HoldingsAccount[]
+  totals: { equity: HoldingsTotals; mutual_funds: HoldingsTotals; total: HoldingsTotals }
+  rows: Holding[]
 }

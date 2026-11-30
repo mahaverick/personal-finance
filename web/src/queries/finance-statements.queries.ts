@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { STATEMENT_UPLOAD_TIMEOUT_MS } from '@/constants/finance'
+import { STATEMENT_UPLOAD_TIMEOUT_MS, XLSX_CONTENT_TYPE } from '@/constants/finance'
 import { apiClient, unwrap } from '@/http/client'
 import { financeKeys } from '@/queries/finance-keys.queries'
 import { listQueryOptions } from '@/queries/list.queries'
@@ -20,9 +20,15 @@ export function statementsListOptions(slug: string, request: ListRequest) {
   })
 }
 
+/** The type to send for a file the browser gave none: `.xlsx` is a spreadsheet, anything else a PDF. */
+function contentTypeOf(file: File): string {
+  return /\.xlsx$/i.test(file.name) ? XLSX_CONTENT_TYPE : 'application/pdf'
+}
+
 /**
- * Uploads one statement PDF to an account. The body is the file itself, sent
- * as `application/pdf` (the client's JSON header would be refused), with a
+ * Uploads one statement PDF, or one holdings export (`.xlsx`) to a broker
+ * account. The body is the file itself, sent with the file's own type (the
+ * client's JSON header would be refused), with a
  * timeout past the client's 30 seconds. The answer is HTTP 201 for a new
  * statement and 200 with `duplicate: true` for a file already imported.
  * @param slug - The household.
@@ -36,12 +42,16 @@ export function useUploadStatement(slug: string) {
           `/tenants/${slug}/finance/accounts/${accountId}/statements`,
           file,
           {
-            headers: { 'Content-Type': 'application/pdf' },
+            headers: { 'Content-Type': file.type === '' ? contentTypeOf(file) : file.type },
             timeout: STATEMENT_UPLOAD_TIMEOUT_MS,
           }
         )
       ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: financeKeys.statements(slug) }),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: financeKeys.statements(slug) }),
+        queryClient.invalidateQueries({ queryKey: financeKeys.holdings(slug) }),
+      ]),
   })
 }
 
