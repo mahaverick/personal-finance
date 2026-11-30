@@ -129,7 +129,7 @@ function HoldingsContent({ slug, view }: { slug: string; view: HoldingsView }) {
           <CardTitle>
             <h3>Stocks ({stocks.length})</h3>
           </CardTitle>
-          <TotalsLine totals={view.totals.equity} />
+          <TotalsLine totals={view.totals.equity} unverified={unverified} />
         </CardHeader>
         <CardContent>
           {stocks.length === 0 ? (
@@ -149,7 +149,7 @@ function HoldingsContent({ slug, view }: { slug: string; view: HoldingsView }) {
           <CardTitle>
             <h3>Mutual funds ({funds.length})</h3>
           </CardTitle>
-          <TotalsLine totals={view.totals.mutual_funds} />
+          <TotalsLine totals={view.totals.mutual_funds} unverified={unverified} />
         </CardHeader>
         <CardContent>
           {funds.length === 0 ? (

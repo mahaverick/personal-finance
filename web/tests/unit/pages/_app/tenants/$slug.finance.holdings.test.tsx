@@ -253,7 +253,7 @@ describe('the Holdings page', () => {
     expect(
       screen.getByText(/Kite’s export doesn’t add up to its own totals \(off by ₹123\.00\)/)
     ).toBeInTheDocument()
-    expect(screen.getByText('Needs review')).toBeInTheDocument()
+    expect(screen.getAllByText('Needs review')).toHaveLength(3)
     expect(screen.getByText('These holdings are from different days')).toBeInTheDocument()
   })
 

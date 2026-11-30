@@ -42,7 +42,12 @@ export function useUploadStatement(slug: string) {
           `/tenants/${slug}/finance/accounts/${accountId}/statements`,
           file,
           {
-            headers: { 'Content-Type': file.type === '' ? contentTypeOf(file) : file.type },
+            headers: {
+              'Content-Type':
+                file.type === '' || file.type === 'application/octet-stream'
+                  ? contentTypeOf(file)
+                  : file.type,
+            },
             timeout: STATEMENT_UPLOAD_TIMEOUT_MS,
           }
         )

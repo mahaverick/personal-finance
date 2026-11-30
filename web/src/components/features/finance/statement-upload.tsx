@@ -19,7 +19,10 @@ function isPdf(file: File): boolean {
 
 /** Whether `file` is an `.xlsx` workbook, by its type or, when the browser gave none, its name. */
 function isXlsx(file: File): boolean {
-  return file.type === XLSX_CONTENT_TYPE || (file.type === '' && /\.xlsx$/i.test(file.name))
+  return (
+    file.type === XLSX_CONTENT_TYPE ||
+    ((file.type === '' || file.type === 'application/octet-stream') && /\.xlsx$/i.test(file.name))
+  )
 }
 
 /**

@@ -10,6 +10,7 @@ import type { Holding } from '@/types/finance.types'
 export type HoldingsSortKey =
   | 'name'
   | 'sector'
+  | 'instrumentType'
   | 'quantity'
   | 'longTerm'
   | 'pledged'
@@ -32,7 +33,7 @@ export interface HoldingsSort {
 export const DEFAULT_HOLDINGS_SORT: HoldingsSort = { key: 'present', direction: 'desc' }
 
 /** The columns that sort as text, so their first click goes A to Z. */
-const TEXT_KEYS: readonly HoldingsSortKey[] = ['name', 'sector']
+const TEXT_KEYS: readonly HoldingsSortKey[] = ['name', 'sector', 'instrumentType']
 
 /**
  * The sort a click on a column header asks for.
@@ -67,6 +68,8 @@ function compareOn(key: HoldingsSortKey, a: Holding, b: Holding): number {
       return a.symbol.localeCompare(b.symbol)
     case 'sector':
       return (a.sector ?? '').localeCompare(b.sector ?? '')
+    case 'instrumentType':
+      return (a.instrumentType ?? '').localeCompare(b.instrumentType ?? '')
     case 'quantity':
       return compareDecimal(a.quantity, b.quantity)
     case 'longTerm':

@@ -431,6 +431,11 @@ describe('the household Statements page', () => {
     expect(types).toEqual([])
     await user.upload(screen.getByLabelText('Holdings export'), xlsx('holdings.xlsx'))
     await waitFor(() => expect(types).toEqual([XLSX]))
+    await user.upload(
+      screen.getByLabelText('Holdings export'),
+      new File(['x'], 'again.xlsx', { type: 'application/octet-stream' })
+    )
+    await waitFor(() => expect(types).toEqual([XLSX, XLSX]))
   })
 
   it('marks a superseded holdings snapshot', async () => {

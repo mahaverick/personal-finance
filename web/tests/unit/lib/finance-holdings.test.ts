@@ -71,6 +71,18 @@ describe('sortHoldings', () => {
   })
 })
 
+describe('sorting funds by type', () => {
+  it('orders by instrumentType, not sector', () => {
+    const rows = [
+      holding('A', { instrumentType: 'Growth', sector: null }),
+      holding('B', { instrumentType: 'Dividend', sector: null }),
+    ]
+    expect(
+      sortHoldings(rows, { key: 'instrumentType', direction: 'asc' }).map((r) => r.symbol)
+    ).toEqual(['B', 'A'])
+  })
+})
+
 describe('nextSort', () => {
   it('flips the direction of the sorted column and starts a new one in its natural direction', () => {
     expect(nextSort({ key: 'present', direction: 'desc' }, 'present')).toEqual({

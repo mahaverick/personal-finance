@@ -227,7 +227,7 @@ export function HoldingsTable({
           <SortHead label="Name" sortKey="name" numeric={false} {...head} />
           <SortHead
             label={mutualFund ? 'Type' : 'Sector'}
-            sortKey="sector"
+            sortKey={mutualFund ? 'instrumentType' : 'sector'}
             numeric={false}
             className={WIDE}
             {...head}
