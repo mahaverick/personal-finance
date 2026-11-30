@@ -335,6 +335,7 @@ export const MAINTENANCE_ROUTE_RULES: readonly MaintenanceRouteRule[] = [
   write('DELETE', '/api/v1/tenants/:slug/finance/spend-targets/:id'),
   read('/api/v1/tenants/:slug/finance/expected-items'),
   write('POST', '/api/v1/tenants/:slug/finance/expected-items'),
+  write('POST', '/api/v1/tenants/:slug/finance/expected-items/detect'),
   write('PATCH', '/api/v1/tenants/:slug/finance/expected-items/:id'),
   write('DELETE', '/api/v1/tenants/:slug/finance/expected-items/:id'),
   write('POST', '/api/v1/tenants/:slug/upgrade-requests'),

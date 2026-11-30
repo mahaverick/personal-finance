@@ -67,7 +67,7 @@ function yearMonth(value: string): { year: number; month: number } {
  * @param days - The days to add.
  * @returns `YYYY-MM-DD`.
  */
-function addDays(value: string, days: number): string {
+export function addDays(value: string, days: number): string {
   return new Date(Date.parse(`${value}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10)
 }
 

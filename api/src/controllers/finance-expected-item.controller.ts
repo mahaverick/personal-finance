@@ -11,6 +11,7 @@ import {
   getExpectedItems,
   updateExpectedItem,
 } from '@/services/finance/expected-item.service'
+import { detectRecurringForActor } from '@/services/finance/recurring-detection.service'
 import { successResponse } from '@/utilities/response.utilities'
 import {
   createExpectedItemSchema,
@@ -41,6 +42,14 @@ class FinanceExpectedItemController extends BaseController {
     const input = parseBody(createExpectedItemSchema, request.body)
     const item = await createExpectedItem(actorFrom(request), tenantId, input)
     successResponse(response, presentFinanceExpectedItem(item), EXPECTED_ITEM_SAVED_MESSAGE, 201)
+  })
+
+  /**
+   * `POST /finance/expected-items/detect`: suggest recurring items from past lines.
+   */
+  detect = this.handle(async (request, response) => {
+    const { tenantId } = tenantPrincipal(request)
+    successResponse(response, await detectRecurringForActor(actorFrom(request), tenantId))
   })
 
   /**

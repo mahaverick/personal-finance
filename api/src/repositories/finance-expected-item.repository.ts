@@ -2,8 +2,12 @@
  * @file Query access to `finance_expected_items`. Every query takes the
  * tenant, so no lookup can reach another household's items.
  */
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
-import type { ExpectedItemStatus } from '@/constants/finance.constants'
+import { and, arrayOverlaps, asc, eq, gte, inArray, isNull, lte, not, sql } from 'drizzle-orm'
+import type {
+  ExpectedItemDirection,
+  ExpectedItemStatus,
+  FinanceTransactionFlag,
+} from '@/constants/finance.constants'
 import { financeAccountModel } from '@/database/models/finance-account.model'
 import { financeCategoryModel } from '@/database/models/finance-category.model'
 import {
@@ -11,6 +15,7 @@ import {
   type FinanceExpectedItem,
   type NewFinanceExpectedItem,
 } from '@/database/models/finance-expected-item.model'
+import { financeTransactionModel } from '@/database/models/finance-transaction.model'
 import { db, type DbExecutor } from '@/services/database.service'
 
 const item = financeExpectedItemModel
@@ -33,6 +38,33 @@ export type FinanceExpectedItemChanges = Partial<
     | 'status'
   >
 >
+
+/**
+ * The flags that keep a line out of recurring detection: a card bill payment,
+ * interest, a fee and a refund are not commitments.
+ */
+const UNDETECTED_FLAGS: FinanceTransactionFlag[] = ['card_payment', 'interest', 'fee', 'refund']
+
+/**
+ * One line detection reads.
+ */
+export interface DetectionLineRow {
+  accountId: string
+  direction: 'outflow' | 'inflow'
+  merchant: string
+  postedOn: string
+  amountMinor: number
+  categoryId: string | null
+}
+
+/**
+ * Which items already cover a group of lines.
+ */
+export interface ItemCoverage {
+  accountId: string
+  direction: ExpectedItemDirection
+  matchMerchant: string | null
+}
 
 /**
  * A live item with its account's and category's names.
@@ -169,5 +201,75 @@ export class FinanceExpectedItemRepository {
       accountName: row.accountName,
       categoryName: row.categoryName,
     }))
+  }
+
+  /**
+   * The lines recurring detection reads: the household's lines on live
+   * savings accounts from a day on, without card payments, interest, fees and
+   * refunds, oldest first.
+   * @param tenantId - The household.
+   * @param from - The first day, `YYYY-MM-DD`.
+   * @param to - The last day, `YYYY-MM-DD`.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns The lines.
+   */
+  async listDetectionLines(
+    tenantId: string,
+    from: string,
+    to: string,
+    executor: DbExecutor = db
+  ): Promise<DetectionLineRow[]> {
+    const line = financeTransactionModel
+    const withoutFlags = not(arrayOverlaps(line.flags, UNDETECTED_FLAGS))
+    const rows = await executor
+      .select({
+        accountId: line.accountId,
+        direction: line.direction,
+        merchant: line.merchant,
+        postedOn: line.postedOn,
+        amountMinor: line.amountMinor,
+        categoryId: line.categoryId,
+      })
+      .from(line)
+      .innerJoin(
+        financeAccountModel,
+        and(
+          eq(financeAccountModel.tenantId, line.tenantId),
+          eq(financeAccountModel.id, line.accountId),
+          eq(financeAccountModel.kind, 'savings'),
+          isNull(financeAccountModel.deletedAt)
+        )
+      )
+      .where(
+        and(
+          eq(line.tenantId, tenantId),
+          gte(line.postedOn, from),
+          lte(line.postedOn, to),
+          withoutFlags
+        )
+      )
+      .orderBy(asc(line.postedOn), asc(line.id))
+    return rows.map((row) => ({
+      ...row,
+      direction: row.direction === 'debit' ? 'outflow' : 'inflow',
+    }))
+  }
+
+  /**
+   * The account, direction and merchant of every non-deleted item of any
+   * status, which a detected group must not repeat.
+   * @param tenantId - The household.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns One entry per item.
+   */
+  async listCoverage(tenantId: string, executor: DbExecutor = db): Promise<ItemCoverage[]> {
+    return executor
+      .select({
+        accountId: item.accountId,
+        direction: item.direction,
+        matchMerchant: item.matchMerchant,
+      })
+      .from(item)
+      .where(liveIn(tenantId))
   }
 }

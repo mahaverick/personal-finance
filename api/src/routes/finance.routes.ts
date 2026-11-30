@@ -131,6 +131,12 @@ export function createFinanceRouter(): Router {
     writeLimiter,
     financeExpectedItemController.create
   )
+  router.post(
+    '/expected-items/detect',
+    requireJsonContentType,
+    writeLimiter,
+    financeExpectedItemController.detect
+  )
   router.patch(
     '/expected-items/:id',
     requireJsonContentType,
