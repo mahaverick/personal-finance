@@ -1,0 +1,149 @@
+{
+  "kind": "holdings",
+  "format": "zerodha_holdings",
+  "account_ref": "AB1234",
+  "as_of": "2026-11-30",
+  "summary": {
+    "equity": {
+      "invested_minor": 200000,
+      "present_minor": 220000,
+      "pnl_minor": 20000
+    },
+    "mutual_funds": {
+      "invested_minor": 200000,
+      "present_minor": 240000,
+      "pnl_minor": 40000
+    },
+    "total": {
+      "invested_minor": 400000,
+      "present_minor": 460000,
+      "pnl_minor": 60000
+    }
+  },
+  "holdings": [
+    {
+      "asset_class": "equity",
+      "symbol": "TESTCO",
+      "isin": "INE000000001",
+      "sector": "TESTING",
+      "instrument_type": null,
+      "quantity": "10",
+      "quantity_available": "10",
+      "quantity_long_term": "10",
+      "quantity_pledged_margin": "0",
+      "quantity_pledged_loan": "0",
+      "quantity_discrepant": "0",
+      "average_price_minor": 10000,
+      "last_price_minor": 11000,
+      "invested_minor": 100000,
+      "present_minor": 110000,
+      "pnl_minor": 10000,
+      "line_no": 1
+    },
+    {
+      "asset_class": "equity",
+      "symbol": "TESTCOB",
+      "isin": "INE000000002",
+      "sector": "TESTING",
+      "instrument_type": null,
+      "quantity": "10",
+      "quantity_available": "10",
+      "quantity_long_term": "10",
+      "quantity_pledged_margin": "0",
+      "quantity_pledged_loan": "0",
+      "quantity_discrepant": "0",
+      "average_price_minor": 10000,
+      "last_price_minor": 11000,
+      "invested_minor": 100000,
+      "present_minor": 110000,
+      "pnl_minor": 10000,
+      "line_no": 2
+    },
+    {
+      "asset_class": "mutual_fund",
+      "symbol": "TESTFUND",
+      "isin": "INF000000001",
+      "sector": null,
+      "instrument_type": "Equity - TEST",
+      "quantity": "100",
+      "quantity_available": "100",
+      "quantity_long_term": null,
+      "quantity_pledged_margin": "0",
+      "quantity_pledged_loan": "0",
+      "quantity_discrepant": "0",
+      "average_price_minor": 1000,
+      "last_price_minor": 1200,
+      "invested_minor": 100000,
+      "present_minor": 120000,
+      "pnl_minor": 20000,
+      "line_no": 3
+    },
+    {
+      "asset_class": "mutual_fund",
+      "symbol": "TESTFUNDB",
+      "isin": "INF000000002",
+      "sector": null,
+      "instrument_type": "Equity - TEST",
+      "quantity": "100",
+      "quantity_available": "100",
+      "quantity_long_term": null,
+      "quantity_pledged_margin": "0",
+      "quantity_pledged_loan": "0",
+      "quantity_discrepant": "0",
+      "average_price_minor": 1000,
+      "last_price_minor": 1200,
+      "invested_minor": 100000,
+      "present_minor": 120000,
+      "pnl_minor": 20000,
+      "line_no": 4
+    }
+  ],
+  "reconciliation": {
+    "ok": true,
+    "checks": [
+      {
+        "name": "equity_invested",
+        "expected_minor": 200000,
+        "actual_minor": 200000,
+        "difference_minor": 0
+      },
+      {
+        "name": "equity_present",
+        "expected_minor": 220000,
+        "actual_minor": 220000,
+        "difference_minor": 0
+      },
+      {
+        "name": "equity_pnl",
+        "expected_minor": 20000,
+        "actual_minor": 20000,
+        "difference_minor": 0
+      },
+      {
+        "name": "mutual_fund_invested",
+        "expected_minor": 200000,
+        "actual_minor": 200000,
+        "difference_minor": 0
+      },
+      {
+        "name": "mutual_fund_present",
+        "expected_minor": 240000,
+        "actual_minor": 240000,
+        "difference_minor": 0
+      },
+      {
+        "name": "mutual_fund_pnl",
+        "expected_minor": 40000,
+        "actual_minor": 40000,
+        "difference_minor": 0
+      },
+      {
+        "name": "combined_invested",
+        "expected_minor": 400000,
+        "actual_minor": 400000,
+        "difference_minor": 0
+      }
+    ],
+    "quantity_basis": "held"
+  }
+}

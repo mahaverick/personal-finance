@@ -64,6 +64,14 @@ def simple(**kw: Any) -> bytes:
                  (1000, 1100, 100), (1000, 1200, 200), **kw)
 
 
+def two_of_each() -> bytes:
+    """Two equity and two MF rows: both sheets' data start on the same sheet row."""
+    return build(
+        [eq("TESTCO", 10, 100, 110, 100), eq("TESTCOB", 10, 100, 110, 100, isin="INE000000002")],
+        [mf("TESTFUND", 100, 10, 12, 200), mf("TESTFUNDB", 100, 10, 12, 200, isin="INF000000002")],
+        (2000, 2200, 200), (2000, 2400, 400))
+
+
 def equity_chartsheet() -> bytes:
     """A workbook whose "Equity" is a chartsheet (no cells), beside a "Mutual Funds" sheet."""
     from openpyxl.chart import BarChart, Reference

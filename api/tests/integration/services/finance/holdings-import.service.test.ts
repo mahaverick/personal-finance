@@ -7,6 +7,7 @@
  * wins whatever order imports run in, and a retry re-reads the stored .xlsx.
  */
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   HOLDINGS_REVIEW_EMAIL_MESSAGE,
@@ -247,6 +248,36 @@ describe('importing a holdings export', () => {
     const transactions =
       await sql`select 1 from finance_transactions where tenant_id = ${home.tenantId}`
     expect(transactions).toHaveLength(0)
+  })
+
+  it('stores both asset classes from one export without line-number collisions', async () => {
+    // The parser's real answer for an invented two-equity, two-fund workbook; a parser test keeps it current.
+    const body: unknown = JSON.parse(
+      readFileSync('tests/fixtures/zerodha-holdings-parser-result.json', 'utf8')
+    )
+    const home = await household()
+    const accountId = await addAccount(home)
+    const upload = await addUpload(home, accountId)
+    // The real client, so the answer goes through its schema too.
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(body)))
+
+    await importStatement(home.tenantId, upload.id)
+
+    expect(await reload(home, upload.id)).toMatchObject({
+      status: 'imported',
+      statusDetail: null,
+      importedCount: 4,
+    })
+    const rows = await sql<{ asset_class: string; symbol: string }[]>`
+      select h.asset_class, h.symbol
+      from finance_holdings h join finance_holding_snapshots s on s.id = h.snapshot_id
+      where s.statement_id = ${upload.id} order by h.line_no`
+    expect(rows.map((row) => [row.asset_class, row.symbol])).toEqual([
+      ['equity', 'TESTCO'],
+      ['equity', 'TESTCOB'],
+      ['mutual_fund', 'TESTFUND'],
+      ['mutual_fund', 'TESTFUNDB'],
+    ])
   })
 
   it('mismatched_client_id_fails', async () => {

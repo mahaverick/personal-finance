@@ -1,4 +1,6 @@
 import io
+import json
+from pathlib import Path
 import datetime as dt
 
 import pytest
@@ -7,7 +9,7 @@ from openpyxl import load_workbook
 from app.errors import ParseError
 from app.formats import zerodha_holdings as z
 from app.xlsx import open_xlsx
-from xlsx_fixtures import build, eq, equity_chartsheet, mf, simple
+from xlsx_fixtures import build, eq, equity_chartsheet, mf, simple, two_of_each
 
 
 def wb_of(data: bytes):
@@ -170,10 +172,7 @@ def test_rows_materialised_once_per_sheet(monkeypatch: pytest.MonkeyPatch) -> No
 
 def test_line_numbers_unique_across_sheets() -> None:
     # Equity and MF rows sit on the same sheet rows; the snapshot needs one numbering.
-    r = z.parse(wb_of(build(
-        [eq("TESTCO", 10, 100, 110, 100), eq("TESTCO2", 10, 100, 110, 100, isin="INE000000002")],
-        [mf("TESTFUND", 100, 10, 12, 200), mf("TESTFUND2", 100, 10, 12, 200, isin="INF000000002")],
-        (2000, 2200, 200), (2000, 2400, 400))))
+    r = z.parse(wb_of(two_of_each()))
     assert [h.asset_class for h in r.holdings] == ["equity", "equity", "mutual_fund", "mutual_fund"]
     nos = [h.line_no for h in r.holdings]
     assert nos == sorted(set(nos)) and len(set(nos)) == 4
@@ -185,3 +184,13 @@ def test_chartsheet_named_equity_is_not_detected() -> None:
     with pytest.raises(ParseError) as e:
         z.parse(wb)
     assert e.value.code == "unsupported_format"
+
+
+API_FIXTURE = Path(__file__).resolve().parents[2] / "api/tests/fixtures/zerodha-holdings-parser-result.json"
+
+
+def test_api_fixture_is_current_parser_output() -> None:
+    # The API's import test feeds this file through the real parser client; it must be
+    # exactly what the parser answers for the invented two-of-each workbook.
+    got = json.loads(z.parse(wb_of(two_of_each())).model_dump_json())
+    assert json.loads(API_FIXTURE.read_text()) == got
