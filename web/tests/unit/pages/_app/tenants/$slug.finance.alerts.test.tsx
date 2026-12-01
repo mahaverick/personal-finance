@@ -286,7 +286,7 @@ describe('the Alert settings card', () => {
 describe('the Planning income note', () => {
   const NONE =
     'Your income isn’t in this forecast yet — confirm or add your salary. Shortfall alerts start once it is.'
-  const PENDING = 'Some suggested income isn’t in this forecast yet — review the suggestions below.'
+  const PENDING = 'Suggested income isn’t in this forecast yet — review the suggestions below.'
 
   it.each([
     ['suggestions_pending', PENDING],

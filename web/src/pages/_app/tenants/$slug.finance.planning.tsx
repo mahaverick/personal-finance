@@ -137,7 +137,7 @@ function ForecastSection({
       )}
       {forecast.incomeStatus === 'suggestions_pending' && (
         <Note tone="info">
-          Some suggested income isn’t in this forecast yet — review the suggestions below.
+          Suggested income isn’t in this forecast yet — review the suggestions below.
         </Note>
       )}
       <Gaps slug={slug} forecast={forecast} />
