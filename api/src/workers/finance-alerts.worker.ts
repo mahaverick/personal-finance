@@ -1,7 +1,9 @@
 /**
  * @file The Worker for the "finance-alerts" queue: runs the daily card-bill,
- * budget, forecast, statement-overdue and unusual-transaction alert run that finance-alerts.job.ts schedules, one job at a time, since
- * two runs at once would race for the same dedupe keys.
+ * budget, forecast, statement-overdue and unusual-transaction alert run that
+ * finance-alerts.job.ts schedules, one job at a time, since two runs at once
+ * would race for the same dedupe keys. Unusual transactions are judged here
+ * only.
  */
 import { UnrecoverableError, Worker, type Job } from 'bullmq'
 import { FINANCE_CARD_ALERTS_JOB } from '@/jobs/finance-alerts.job'
