@@ -8,7 +8,8 @@
  * item. Accounts with no known balance have no forecast and never alert.
  * Until the forecast has income nothing alerts: not for any account while
  * no savings account has a confirmed inflow item, and not for an account
- * with a suggested inflow item still waiting.
+ * with a suggested inflow item of at least ₹10,000, suggested within the
+ * last 30 days, still waiting (a smaller or older one does not hold it back).
  *
  * Alerts are `finance_alerts` rows sent by the shared outbox (`sendPending`).
  * The key `forecast-short:<accountId>:<YYYY-MM>` holds the account and the
@@ -80,7 +81,7 @@ export async function evaluateForecastAlerts(
   const hasSavings = await alertRepository.hasLiveSavings(tenantId)
   const forecast = hasSavings ? await getForecast(tenantId, today, FORECAST_ALERT_DAYS) : null
   // No alerts while the forecast is known to lack income (spec 6.4).
-  const income = hasSavings ? await getIncomeState(tenantId) : null
+  const income = hasSavings ? await getIncomeState(tenantId, today) : null
   const accounts = income?.status === 'none_confirmed' ? [] : (forecast?.accounts ?? [])
   const lastDay = addDays(today, FORECAST_ALERT_DAYS)
   const oldestBalance = addDays(today, -FORECAST_ALERT_MAX_BALANCE_AGE_DAYS)

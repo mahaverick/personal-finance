@@ -711,6 +711,18 @@ export const FORECAST_ALERT_DAYS = 30
 export const FORECAST_ALERT_MAX_BALANCE_AGE_DAYS = 60
 
 /**
+ * A suggested inflow item holds back the shortfall alert (and reads as
+ * income still pending) only when it is at least this many paise (₹10,000)...
+ */
+export const INCOME_SUGGESTION_MIN_MINOR = 1_000_000
+
+/**
+ * ...and was suggested within this many days of today, so a small or
+ * long-ignored suggestion never mutes the alert for good.
+ */
+export const INCOME_SUGGESTION_RECENT_DAYS = 30
+
+/**
  * Every alert kind a `finance_alerts` row may carry.
  */
 export const FINANCE_ALERT_KINDS = [

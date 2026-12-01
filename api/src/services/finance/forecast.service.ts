@@ -36,11 +36,14 @@
  * reason. Days are Asia/Kolkata calendar days.
  */
 import {
+  FINANCE_ALERT_TIME_ZONE,
   FORECAST_CARD_BILL_HISTORY,
   FORECAST_DAYS_PER_MONTH,
   FORECAST_EVERYDAY_MONTHS,
   FORECAST_MATCH_AMOUNT_PCT,
   FORECAST_MATCH_DAYS,
+  INCOME_SUGGESTION_MIN_MINOR,
+  INCOME_SUGGESTION_RECENT_DAYS,
   type ExpectedItemDirection,
 } from '@/constants/finance.constants'
 import type { FinanceAccount } from '@/database/models/finance-account.model'
@@ -65,6 +68,7 @@ import {
   paidTowards,
   paymentsTowards,
 } from '@/services/finance/card-bill.service'
+import { isoDayInZone } from '@/utilities/date-text.utilities'
 import { addDays, occurrences, type ScheduledItem } from '@/utilities/finance-schedule.utilities'
 import { normaliseMerchant } from '@/utilities/finance-transaction.utilities'
 
@@ -158,7 +162,8 @@ export interface Forecast {
   /**
    * Whether the forecast has income: `none_confirmed` when no live savings
    * account has a confirmed inflow item, else `suggestions_pending` when one
-   * has a suggested inflow item, else `ok`.
+   * has a suggested inflow item of at least ₹10,000 suggested within the last
+   * 30 days, else `ok`.
    */
   incomeStatus: IncomeStatus
   accounts: (AccountForecast & {
@@ -526,7 +531,7 @@ function byName(a: FinanceAccount, b: FinanceAccount): number {
 /**
  * Whether the household's forecast has its income in it.
  */
-type IncomeStatus = 'ok' | 'suggestions_pending' | 'none_confirmed'
+export type IncomeStatus = 'ok' | 'suggestions_pending' | 'none_confirmed'
 
 /**
  * What the household's inflow items say about its income.
@@ -534,7 +539,8 @@ type IncomeStatus = 'ok' | 'suggestions_pending' | 'none_confirmed'
 export interface IncomeState {
   status: IncomeStatus
   /**
-   * The live savings accounts with a suggested inflow item.
+   * The live savings accounts with a pending suggested inflow item: at least
+   * ₹10,000 and suggested within the last 30 days.
    */
   suggestedAccountIds: Set<string>
 }
@@ -542,20 +548,35 @@ export interface IncomeState {
 /**
  * The household's income state from its live accounts and its confirmed and
  * suggested items (items on deleted accounts or deleted items are never
- * listed, and only savings accounts count).
+ * listed, and only savings accounts count). A suggestion counts as pending
+ * only when it is at least ₹10,000 and was suggested (Asia/Kolkata day)
+ * within 30 days of today; a smaller or older one is left to the reader.
  * @param accounts - The live accounts.
  * @param items - The live confirmed and suggested items.
- * @returns The status and the savings accounts with a suggested inflow.
+ * @param today - Today, `YYYY-MM-DD` in Asia/Kolkata.
+ * @returns The status and the savings accounts with a pending suggested inflow.
  */
-function incomeStateOf(accounts: FinanceAccount[], items: ExpectedItemRow[]): IncomeState {
+function incomeStateOf(
+  accounts: FinanceAccount[],
+  items: ExpectedItemRow[],
+  today: string
+): IncomeState {
   const savingsIds = new Set(
     accounts.filter((account) => account.kind === 'savings').map((account) => account.id)
   )
   const inflows = items.filter(
     (item) => item.direction === 'inflow' && savingsIds.has(item.accountId)
   )
+  const recentFrom = addDays(today, -INCOME_SUGGESTION_RECENT_DAYS)
   const suggestedAccountIds = new Set(
-    inflows.filter((item) => item.status === 'suggested').map((item) => item.accountId)
+    inflows
+      .filter(
+        (item) =>
+          item.status === 'suggested' &&
+          item.amountMinor >= INCOME_SUGGESTION_MIN_MINOR &&
+          isoDayInZone(item.createdAt, FINANCE_ALERT_TIME_ZONE) >= recentFrom
+      )
+      .map((item) => item.accountId)
   )
   let status: IncomeStatus = 'ok'
   if (!inflows.some((item) => item.status === 'confirmed')) status = 'none_confirmed'
@@ -564,16 +585,17 @@ function incomeStateOf(accounts: FinanceAccount[], items: ExpectedItemRow[]): In
 }
 
 /**
- * The household's income state now.
+ * The household's income state on a day.
  * @param tenantId - The household.
- * @returns The status and the accounts with a suggested inflow.
+ * @param today - Today, `YYYY-MM-DD` in Asia/Kolkata.
+ * @returns The status and the accounts with a pending suggested inflow.
  */
-export async function getIncomeState(tenantId: string): Promise<IncomeState> {
+export async function getIncomeState(tenantId: string, today: string): Promise<IncomeState> {
   const [accounts, items] = await Promise.all([
     accountRepository.listLive(tenantId),
     itemRepository.listLive(tenantId, ['confirmed', 'suggested']),
   ])
-  return incomeStateOf(accounts, items)
+  return incomeStateOf(accounts, items, today)
 }
 
 /**
@@ -595,7 +617,7 @@ export async function getForecast(
     alertRepository.listCardStatements(tenantId),
     itemRepository.listLive(tenantId, ['confirmed', 'suggested']),
   ])
-  const income = incomeStateOf(accounts, allItems)
+  const income = incomeStateOf(accounts, allItems, today)
   const items = allItems.filter((item) => item.status === 'confirmed')
   const kindOf = new Map(accounts.map((account) => [account.id, account.kind]))
   const unlinkedCards = accounts

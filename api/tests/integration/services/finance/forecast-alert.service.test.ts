@@ -124,22 +124,26 @@ async function addRent(h: Home, name: string, amountMinor: number, on: string): 
 
 /**
  * An inflow item on the savings account, far enough ahead not to move the
- * forecast (a confirmed one is "income known").
+ * forecast (a confirmed one is "income known"), made a day before the clock.
  * @param h - The household.
  * @param status - Its status.
  * @param accountId - Its account; the savings account by default.
+ * @param options - Its amount (₹50,000 by default) and how many days before the clock it was made (1 by default).
+ * @param options.amountMinor - Paise.
+ * @param options.daysAgo - Days before the clock.
  */
 async function addIncome(
   h: Home,
   status: 'suggested' | 'confirmed' | 'dismissed',
-  accountId = h.savingsId
+  accountId = h.savingsId,
+  options: { amountMinor?: number; daysAgo?: number } = {}
 ): Promise<string> {
   const row = await itemRepository.insert({
     tenantId: h.tenant.id,
     accountId,
     name: 'TEST SALARY',
     direction: 'inflow',
-    amountMinor: 100,
+    amountMinor: options.amountMinor ?? 5_000_000,
     schedule: { kind: 'once', on: '2029-01-01' },
     startsOn: '2029-01-01',
     endsOn: null,
@@ -149,6 +153,8 @@ async function addIncome(
     status,
     createdByUserId: null,
   })
+  const made = new Date(NOW.getTime() - (options.daysAgo ?? 1) * 86_400_000)
+  await sql`update finance_expected_items set created_at = ${made.toISOString()}::timestamptz where id = ${row.id}`
   return row.id
 }
 
@@ -325,6 +331,24 @@ describe('onboarding income guard', () => {
     await evaluateForecastAlerts(h.tenant.id, NOW)
     const both = await alertsOf(h)
     expect(new Set(both.map((alert) => alert.accountId))).toEqual(new Set([h.savingsId, other!.id]))
+  })
+
+  it('old_or_small_suggestion_does_not_mute', async () => {
+    const small = await home(TODAY, 1_000_000)
+    await addRent(small, 'TEST RENT', 2_500_000, '2027-04-05')
+    await addIncome(small, 'suggested', small.savingsId, { amountMinor: 999_999 })
+    const old = await home(TODAY, 1_000_000)
+    await addRent(old, 'TEST RENT', 2_500_000, '2027-04-05')
+    await addIncome(old, 'suggested', old.savingsId, { daysAgo: 31 })
+    const fresh = await home(TODAY, 1_000_000)
+    await addRent(fresh, 'TEST RENT', 2_500_000, '2027-04-05')
+    await addIncome(fresh, 'suggested', fresh.savingsId, { amountMinor: 1_000_000, daysAgo: 30 })
+
+    for (const h of [small, old, fresh]) await evaluateForecastAlerts(h.tenant.id, NOW)
+
+    expect(await alertsOf(small)).toHaveLength(1)
+    expect(await alertsOf(old)).toHaveLength(1)
+    expect(await alertsOf(fresh)).toEqual([])
   })
 
   it('shortfall_after_income_confirmed', async () => {
