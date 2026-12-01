@@ -7,7 +7,7 @@
  */
 import { and, asc, eq, isNull, sql, type SQL } from 'drizzle-orm'
 import { CARD_ISSUER_MARKERS } from '@/constants/finance-transfer.constants'
-import type { FinanceInstitution } from '@/constants/finance.constants'
+import type { FinanceAccountKind, FinanceInstitution } from '@/constants/finance.constants'
 import {
   financeAlertModel,
   type FinanceAlert,
@@ -128,6 +128,19 @@ function billPaymentLines(
           ) = 1
           else false
         end`
+}
+
+/**
+ * A live account and the last day its imported statements reach.
+ */
+export type LatestStatementEnd = {
+  accountId: string
+  name: string
+  kind: FinanceAccountKind
+  /**
+   * `YYYY-MM-DD`.
+   */
+  periodEnd: string
 }
 
 /**
@@ -279,6 +292,50 @@ export class FinanceAlertRepository {
       join tenants t on t.id = f.tenant_id and t.deleted_at is null
       where f.notified_at is null and f.kind = 'forecast_shortfall'`)
     return rows.map((row) => row.tenantId)
+  }
+
+  /**
+   * The households the statement-overdue alert visits: every live one with a
+   * live account that has an imported statement, or a statement-overdue alert
+   * still to send.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns The tenant ids.
+   */
+  async listTenantIdsWithStatements(executor: DbExecutor = db): Promise<string[]> {
+    const rows = await executor.execute<{ tenantId: string }>(sql`
+      select distinct s.tenant_id as "tenantId" from finance_statements s
+      join finance_accounts a on a.id = s.account_id and a.deleted_at is null
+      join tenants t on t.id = s.tenant_id and t.deleted_at is null
+      where s.status in ('imported', 'needs_review') and s.period_end is not null
+      union
+      select f.tenant_id as "tenantId" from finance_alerts f
+      join tenants t on t.id = f.tenant_id and t.deleted_at is null
+      where f.notified_at is null and f.kind = 'statement_overdue'`)
+    return rows.map((row) => row.tenantId)
+  }
+
+  /**
+   * Each live account of the household that has an imported statement
+   * (imported or needing review) with a period, and the last day any of them
+   * reaches. An account without one is not listed.
+   * @param tenantId - The household.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns One row per account.
+   */
+  async listLatestStatementEnds(
+    tenantId: string,
+    executor: DbExecutor = db
+  ): Promise<LatestStatementEnd[]> {
+    const rows = await executor.execute<LatestStatementEnd>(sql`
+      select a.id as "accountId", a.name, a.kind,
+             to_char(max(s.period_end), 'YYYY-MM-DD') as "periodEnd"
+      from finance_accounts a
+      join finance_statements s on s.account_id = a.id and s.tenant_id = a.tenant_id
+      where a.tenant_id = ${tenantId} and a.deleted_at is null
+        and s.status in ('imported', 'needs_review') and s.period_end is not null
+      group by a.id, a.name, a.kind
+      order by a.name, a.id`)
+    return [...rows]
   }
 
   /**

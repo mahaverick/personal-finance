@@ -1,6 +1,6 @@
 /**
  * @file The Worker for the "finance-alerts" queue: runs the daily card-bill,
- * budget and forecast alert run that finance-alerts.job.ts schedules, one job at a time, since
+ * budget, forecast and statement-overdue alert run that finance-alerts.job.ts schedules, one job at a time, since
  * two runs at once would race for the same dedupe keys.
  */
 import { UnrecoverableError, Worker, type Job } from 'bullmq'
@@ -13,6 +13,7 @@ import {
 import { runBudgetAlerts } from '@/services/finance/budget-alert.service'
 import { runCardAlerts } from '@/services/finance/card-alert.service'
 import { runForecastAlerts } from '@/services/finance/forecast-alert.service'
+import { runStatementOverdueAlerts } from '@/services/finance/statement-overdue-alert.service'
 import { logger } from '@/services/logger.service'
 import { getQueueConnection } from '@/services/queue.service'
 import { redisKey } from '@/services/redis.service'
@@ -21,7 +22,7 @@ import { redisKey } from '@/services/redis.service'
  * Process one finance-alerts job.
  * @param job - The job; only its name is read.
  * @returns Resolves once every household has been evaluated.
- * @throws {Error} When a card, budget or forecast household could not be evaluated or its notices queued, so BullMQ retries.
+ * @throws {Error} When a card, budget, forecast or overdue household could not be evaluated or its notices queued, so BullMQ retries.
  * @throws {UnrecoverableError} For a job name this worker has no handler for.
  */
 async function processFinanceAlertsJob(job: Job): Promise<void> {
@@ -45,6 +46,12 @@ async function processFinanceAlertsJob(job: Job): Promise<void> {
   try {
     const run = await runForecastAlerts(now)
     logger.info('Forecast alerts evaluated', { households: run.households })
+  } catch (error) {
+    failures.push(error)
+  }
+  try {
+    const run = await runStatementOverdueAlerts(now)
+    logger.info('Statement overdue alerts evaluated', { households: run.households })
   } catch (error) {
     failures.push(error)
   }

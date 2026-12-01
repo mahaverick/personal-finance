@@ -609,6 +609,48 @@ export const FINANCE_BUDGET_ALERT_KINDS = [
 export const FINANCE_FORECAST_ALERT_KINDS = ['forecast_shortfall'] as const
 
 /**
+ * The statement-overdue alert: an account's latest imported statement is
+ * older than the rule allows.
+ */
+export const FINANCE_STATEMENT_ALERT_KINDS = ['statement_overdue'] as const
+
+/**
+ * A credit card is overdue for a statement this many days after its latest
+ * one ends: a 31-day cycle plus 7 days for the bill to arrive.
+ */
+export const CARD_STATEMENT_OVERDUE_DAYS = 38
+
+/**
+ * The household's alert thresholds before anyone edits them (paise, days).
+ */
+export const FINANCE_SETTINGS_DEFAULTS = {
+  largeTransactionMinor: 5_000_000,
+  newMerchantMinor: 1_000_000,
+  statementOverdueDays: 40,
+} as const
+
+/**
+ * The fewest days `statementOverdueDays` may hold.
+ */
+export const STATEMENT_OVERDUE_DAYS_MIN = 20
+
+/**
+ * The most days `statementOverdueDays` may hold.
+ */
+export const STATEMENT_OVERDUE_DAYS_MAX = 120
+
+/**
+ * The 400 message for a new-merchant threshold above the large one.
+ */
+export const SETTINGS_THRESHOLD_ORDER_MESSAGE =
+  'newMerchantMinor must not be more than largeTransactionMinor.'
+
+/**
+ * The success message for saved alert settings.
+ */
+export const SETTINGS_SAVED_MESSAGE = 'Alert settings saved.'
+
+/**
  * How many days past today the shortfall alert looks.
  */
 export const FORECAST_ALERT_DAYS = 30
@@ -625,6 +667,7 @@ export const FINANCE_ALERT_KINDS = [
   ...FINANCE_CARD_ALERT_KINDS,
   ...FINANCE_BUDGET_ALERT_KINDS,
   ...FINANCE_FORECAST_ALERT_KINDS,
+  ...FINANCE_STATEMENT_ALERT_KINDS,
 ] as const
 
 /**
@@ -641,6 +684,11 @@ export type FinanceBudgetAlertKind = (typeof FINANCE_BUDGET_ALERT_KINDS)[number]
  * One of `FINANCE_FORECAST_ALERT_KINDS`.
  */
 export type FinanceForecastAlertKind = (typeof FINANCE_FORECAST_ALERT_KINDS)[number]
+
+/**
+ * One of `FINANCE_STATEMENT_ALERT_KINDS`.
+ */
+export type FinanceStatementAlertKind = (typeof FINANCE_STATEMENT_ALERT_KINDS)[number]
 
 /**
  * One of `FINANCE_ALERT_KINDS`.

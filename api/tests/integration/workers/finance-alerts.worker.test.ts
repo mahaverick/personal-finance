@@ -11,6 +11,7 @@ import { FINANCE_CARD_ALERTS_JOB } from '@/jobs/finance-alerts.job'
 import * as budgetAlerts from '@/services/finance/budget-alert.service'
 import * as cardAlerts from '@/services/finance/card-alert.service'
 import * as forecastAlerts from '@/services/finance/forecast-alert.service'
+import * as overdueAlerts from '@/services/finance/statement-overdue-alert.service'
 import { logger } from '@/services/logger.service'
 import {
   addJob,
@@ -46,6 +47,9 @@ describe('finance-alerts.worker', () => {
     vi.spyOn(forecastAlerts, 'runForecastAlerts').mockRejectedValueOnce(
       new Error('forecast run down')
     )
+    vi.spyOn(overdueAlerts, 'runStatementOverdueAlerts').mockRejectedValueOnce(
+      new Error('overdue run down')
+    )
     try {
       const job = await addJob(
         getFinanceAlertsQueue(),
@@ -60,7 +64,12 @@ describe('finance-alerts.worker', () => {
       const messages = loggerError.mock.calls
         .filter(([message]) => message === 'A finance alerts run failed')
         .map(([, meta]) => (meta as { error: Error }).error.message)
-      expect(messages).toEqual(['card run down', 'budget run down', 'forecast run down'])
+      expect(messages).toEqual([
+        'card run down',
+        'budget run down',
+        'forecast run down',
+        'overdue run down',
+      ])
     } finally {
       vi.restoreAllMocks()
     }

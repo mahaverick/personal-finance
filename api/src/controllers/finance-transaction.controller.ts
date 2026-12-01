@@ -17,7 +17,6 @@ import {
   presentFinanceRule,
   presentFinanceTransaction,
 } from '@/presenters/finance.presenter'
-import { isAiCategorisationEnabled } from '@/services/finance/ai-categoriser.service'
 import { createCategory, listCategories } from '@/services/finance/category.service'
 import { createRule, deleteRule, listRules } from '@/services/finance/rule.service'
 import { listTransactions, updateTransaction } from '@/services/finance/transaction.service'
@@ -35,13 +34,6 @@ import { parseIdParameter } from '@/validators/platform.validators'
  * Handlers for `/api/v1/tenants/:slug/finance` transactions, categories and rules.
  */
 class FinanceTransactionController extends BaseController {
-  /**
-   * `GET /finance/settings`: whether AI categorisation is on, for the disclosure the app shows.
-   */
-  settings = this.handle((_request, response) => {
-    successResponse(response, { aiCategorisationEnabled: isAiCategorisationEnabled() })
-  })
-
   /**
    * `GET /finance/transactions`: one page of the household's transactions.
    */

@@ -8,6 +8,7 @@ import type { FinanceCategory } from '@/database/models/finance-category.model'
 import type { FinanceExpectedItem } from '@/database/models/finance-expected-item.model'
 import type { FinanceMember } from '@/database/models/finance-member.model'
 import type { FinanceRule } from '@/database/models/finance-rule.model'
+import type { FinanceSettings } from '@/database/models/finance-settings.model'
 import type { FinanceSpendTarget } from '@/database/models/finance-spend-target.model'
 import type { FinanceStatement } from '@/database/models/finance-statement.model'
 import type { FinanceTransaction } from '@/database/models/finance-transaction.model'
@@ -275,6 +276,30 @@ export function presentFinanceBudget(row: FinanceBudget): FinanceBudgetView {
     amountMinor: row.amountMinor,
     warnPct: row.warnPct,
     createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  }
+}
+
+/**
+ * The alert settings as the API shows them.
+ */
+export interface FinanceSettingsView {
+  largeTransactionMinor: number
+  newMerchantMinor: number
+  statementOverdueDays: number
+  updatedAt: string
+}
+
+/**
+ * Present the alert settings.
+ * @param row - The row.
+ * @returns The view.
+ */
+export function presentFinanceSettings(row: FinanceSettings): FinanceSettingsView {
+  return {
+    largeTransactionMinor: row.largeTransactionMinor,
+    newMerchantMinor: row.newMerchantMinor,
+    statementOverdueDays: row.statementOverdueDays,
     updatedAt: row.updatedAt.toISOString(),
   }
 }
