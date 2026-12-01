@@ -22,6 +22,7 @@ export const financeKeys = {
   forecast: (slug: string) => ['tenants', slug, 'finance', 'forecast'] as const,
   expectedItems: (slug: string) => ['tenants', slug, 'finance', 'expected-items'] as const,
   summary: (slug: string) => ['tenants', slug, 'finance', 'summary'] as const,
+  overdue: (slug: string) => ['tenants', slug, 'finance', 'statements', 'overdue'] as const,
   settings: (slug: string) => ['tenants', slug, 'finance', 'settings'] as const,
 }
 

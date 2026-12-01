@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { CreateAccountForm, EditAccountForm } from '@/components/features/finance/account-form'
 import { AccountPasswordForm } from '@/components/features/finance/account-password-form'
 import { AiDisclosureCard } from '@/components/features/finance/ai-disclosure-card'
+import { AlertSettingsCard } from '@/components/features/finance/alert-settings-card'
 import {
   MemberNamesForm,
   MemberNamesReadOnly,
@@ -231,6 +232,7 @@ function AccountsPage() {
           </QueryState>
         </CardContent>
       </Card>
+      <AlertSettingsCard slug={slug} canWrite={canWrite} />
       <AiDisclosureCard slug={slug} />
       <Card>
         <CardHeader>

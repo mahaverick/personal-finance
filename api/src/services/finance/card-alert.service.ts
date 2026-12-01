@@ -44,6 +44,7 @@ import {
   FinanceAlertRepository,
   type CardStatementRow,
 } from '@/repositories/finance-alert.repository'
+import { TenantRepository } from '@/repositories/tenant.repository'
 import { UserMembershipRepository } from '@/repositories/user-membership.repository'
 import { withTransaction } from '@/services/database.service'
 import { amountIn, dueDateIn, paidTowards } from '@/services/finance/card-bill.service'
@@ -74,6 +75,7 @@ import {
 
 const alertRepository = new FinanceAlertRepository()
 const membershipRepository = new UserMembershipRepository()
+const tenantRepository = new TenantRepository()
 
 const DAY_MS = 86_400_000
 
@@ -440,6 +442,9 @@ export async function sendPending(tenantId: string, now: Date): Promise<number> 
   if (pending.length === 0) return 0
   const members = await membershipRepository.listByTenant(tenantId)
   const recipients = members.map((member) => member.user).filter((user) => user.active)
+  // The web turns a notice into a link to the household by its slug.
+  const tenant = await tenantRepository.findById(tenantId)
+  const slug = tenant?.slug
   const appName = appNameFor('web')
   let unsent = 0
   for (const row of pending) {
@@ -460,6 +465,7 @@ export async function sendPending(tenantId: string, now: Date): Promise<number> 
               statementId: row.statementId,
               accountId: row.accountId,
               templateKey: FINANCE_CARD_ALERT_TEMPLATE_KEY,
+              ...(slug !== undefined && { slug }),
             },
             ...(row.isEmailed && {
               email: {

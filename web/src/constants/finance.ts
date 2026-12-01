@@ -103,10 +103,11 @@ export const XLSX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.
 /** The upload's own timeout: a 15 MB body on a slow link outlasts the client's 30 s. */
 export const STATEMENT_UPLOAD_TIMEOUT_MS = 120_000
 
-/** The notification types that mean a statement's status changed. */
+/** The notification types that mean a statement's status changed, or that one became overdue. */
 export const FINANCE_STATEMENT_NOTIFICATION_TYPES: readonly string[] = [
   'finance_statement_imported',
   'finance_statement_needs_attention',
+  'finance_statement_overdue',
 ]
 
 /** Which way money moved on a transaction. */

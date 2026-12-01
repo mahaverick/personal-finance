@@ -43,6 +43,17 @@ describe('notificationLink', () => {
     })
   })
 
+  it('unusual_notice_links_to_transactions', () => {
+    expect(
+      notificationLink(notice('finance_unusual_transaction', { slug: 'acme', accountId: 'a1' }))
+    ).toEqual({
+      to: '/tenants/$slug/finance/transactions',
+      params: { slug: 'acme' },
+      label: 'Open Transactions',
+    })
+    expect(notificationLink(notice('finance_unusual_transaction', { accountId: 'a1' }))).toBeNull()
+  })
+
   it.each([
     ['no metadata', null],
     ['no slug', { tenantId: 't1' }],

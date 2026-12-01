@@ -419,6 +419,7 @@ export function salaryForecast(everydayDailyMinor = 200000): Forecast['accounts'
 /** `GET /finance/forecast`: one account with a bill it cannot cover, one card with no paying account. */
 export const FINANCE_FORECAST: Forecast = {
   today: '2026-11-30',
+  incomeStatus: 'ok',
   accounts: [salaryForecast()],
   unlinkedCards: [
     {

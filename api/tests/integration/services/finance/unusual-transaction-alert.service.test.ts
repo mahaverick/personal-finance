@@ -193,6 +193,8 @@ describe('unusual transaction alert', () => {
     expect(notices).toHaveLength(2)
     expect(notices.every((notice) => notice.type === 'finance_unusual_transaction')).toBe(true)
     expect(notices.every((notice) => notice.email !== undefined)).toBe(true)
+    // The web links the notice to the household's Transactions by this slug.
+    expect(notices.every((notice) => notice.metadata?.slug === h.tenant.slug)).toBe(true)
   })
 
   it('new_merchant_in_app_only', async () => {
