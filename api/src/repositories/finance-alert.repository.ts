@@ -316,18 +316,24 @@ export class FinanceAlertRepository {
 
   /**
    * The households the unusual-transaction alert visits: every live one with
-   * a debit on a live account posted since a day, or an unusual-transaction
+   * a debit on a live account imported since a day, or an unusual-transaction
    * alert still to send.
-   * @param since - The earliest day a line counts, `YYYY-MM-DD`.
+   * @param importedFrom - The first import day that counts, `YYYY-MM-DD` in `timeZone`.
+   * @param timeZone - The zone the import day is read in.
    * @param executor - Where to run the query. Defaults to the pool.
    * @returns The tenant ids.
    */
-  async listTenantIdsWithRecentDebits(since: string, executor: DbExecutor = db): Promise<string[]> {
+  async listTenantIdsWithRecentImports(
+    importedFrom: string,
+    timeZone: string,
+    executor: DbExecutor = db
+  ): Promise<string[]> {
     const rows = await executor.execute<{ tenantId: string }>(sql`
       select distinct c.tenant_id as "tenantId" from finance_transactions c
       join finance_accounts a on a.id = c.account_id and a.deleted_at is null
       join tenants t on t.id = c.tenant_id and t.deleted_at is null
-      where c.direction = 'debit' and c.posted_on >= ${since}::date
+      where c.direction = 'debit'
+        and c.created_at >= (${importedFrom}::date::timestamp at time zone ${timeZone})
       union
       select f.tenant_id as "tenantId" from finance_alerts f
       join tenants t on t.id = f.tenant_id and t.deleted_at is null
@@ -336,32 +342,27 @@ export class FinanceAlertRepository {
   }
 
   /**
-   * The household's debits on live accounts posted since a day, of at least
-   * an amount, that carry none of the excluded flags.
+   * The household's debits on live accounts, of at least an amount, that
+   * carry none of the excluded flags, posted since a day and imported within
+   * a span of days.
    * @param tenantId - The household.
-   * @param since - The earliest day a line counts, `YYYY-MM-DD`.
+   * @param window - Which lines count.
+   * @param window.postedFrom - The earliest posting day, `YYYY-MM-DD`.
+   * @param window.importedFrom - The first import day, `YYYY-MM-DD` in `window.timeZone`.
+   * @param window.importedTo - The last import day, `YYYY-MM-DD` in `window.timeZone`.
+   * @param window.timeZone - The zone the import days are read in.
    * @param minAmountMinor - The smallest amount in paise.
    * @param excludedFlags - Flags that rule a line out.
-   * @param transactionIds - Only these lines; every line when omitted.
    * @param executor - Where to run the query. Defaults to the pool.
    * @returns The lines, oldest first.
    */
   async listUnusualCandidates(
     tenantId: string,
-    since: string,
+    window: { postedFrom: string; importedFrom: string; importedTo: string; timeZone: string },
     minAmountMinor: number,
     excludedFlags: readonly string[],
-    transactionIds?: string[],
     executor: DbExecutor = db
   ): Promise<UnusualCandidate[]> {
-    if (transactionIds?.length === 0) return []
-    const onlyIds =
-      transactionIds === undefined
-        ? sql``
-        : sql`and c.id in (${sql.join(
-            transactionIds.map((id) => sql`${id}`),
-            sql`, `
-          )})`
     const flags = sql.join(
       excludedFlags.map((flag) => sql`${flag}`),
       sql`, `
@@ -373,9 +374,10 @@ export class FinanceAlertRepository {
       from finance_transactions c
       join finance_accounts a on a.id = c.account_id and a.deleted_at is null
       where c.tenant_id = ${tenantId} and c.direction = 'debit'
-        and c.posted_on >= ${since}::date and c.amount_minor >= ${minAmountMinor}
+        and c.posted_on >= ${window.postedFrom}::date and c.amount_minor >= ${minAmountMinor}
+        and c.created_at >= (${window.importedFrom}::date::timestamp at time zone ${window.timeZone})
+        and c.created_at < ((${window.importedTo}::date + 1)::timestamp at time zone ${window.timeZone})
         and not (c.flags && array[${flags}]::text[])
-        ${onlyIds}
       order by c.posted_on, c.id`)
     return [...rows]
   }
@@ -433,16 +435,19 @@ export class FinanceAlertRepository {
   }
 
   /**
-   * The first day any line of the household was posted.
+   * The first day any line of each of the household's accounts was posted.
    * @param tenantId - The household.
    * @param executor - Where to run the query. Defaults to the pool.
-   * @returns `YYYY-MM-DD`, or null when it has no line.
+   * @returns Account id to `YYYY-MM-DD`; an account with no line is absent.
    */
-  async earliestLineDay(tenantId: string, executor: DbExecutor = db): Promise<string | null> {
-    const rows = await executor.execute<{ day: string | null }>(sql`
-      select to_char(min(posted_on), 'YYYY-MM-DD') as day
-      from finance_transactions where tenant_id = ${tenantId}`)
-    return rows[0]?.day ?? null
+  async listEarliestLineDays(
+    tenantId: string,
+    executor: DbExecutor = db
+  ): Promise<Map<string, string>> {
+    const rows = await executor.execute<{ accountId: string; day: string }>(sql`
+      select account_id as "accountId", to_char(min(posted_on), 'YYYY-MM-DD') as day
+      from finance_transactions where tenant_id = ${tenantId} group by account_id`)
+    return new Map(rows.map((row) => [row.accountId, row.day]))
   }
 
   /**

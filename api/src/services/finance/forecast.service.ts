@@ -267,9 +267,18 @@ function isItemLine(item: ExpectedItemRow, line: ForecastLine): boolean {
   if (item.matchMerchant !== null) {
     return normaliseMerchant(line.merchant) === normaliseMerchant(item.matchMerchant)
   }
+  return isItemAmount(item, line.amountMinor)
+}
+
+/**
+ * Whether an amount is within 10% of an item's.
+ * @param item - The item.
+ * @param amountMinor - The amount, in paise.
+ * @returns True when near enough to be the item's.
+ */
+export function isItemAmount(item: { amountMinor: number }, amountMinor: number): boolean {
   return (
-    Math.abs(line.amountMinor - item.amountMinor) * 100 <=
-    item.amountMinor * FORECAST_MATCH_AMOUNT_PCT
+    Math.abs(amountMinor - item.amountMinor) * 100 <= item.amountMinor * FORECAST_MATCH_AMOUNT_PCT
   )
 }
 
@@ -280,7 +289,7 @@ function isItemLine(item: ExpectedItemRow, line: ForecastLine): boolean {
  * @param before - A day the schedule must reach back to.
  * @returns The schedule and its bounds.
  */
-function reachingBack(item: ExpectedItemRow, before: string): ScheduledItem {
+function reachingBack(item: ScheduledItem, before: string): ScheduledItem {
   const { schedule } = item
   if (schedule.kind === 'once' || item.startsOn <= before) return item
   if (schedule.kind !== 'every_n_months') return { ...item, startsOn: before }
@@ -304,12 +313,20 @@ function isAnyItemLine(items: ExpectedItemRow[], line: ForecastLine): boolean {
   return items.some((item) => {
     if (!isItemLine(item, line)) return false
     if (item.matchMerchant !== null) return true
-    const from = addDays(line.postedOn, -FORECAST_MATCH_DAYS)
-    return (
-      occurrences(reachingBack(item, from), from, addDays(line.postedOn, FORECAST_MATCH_DAYS))
-        .length > 0
-    )
+    return isNearOccurrence(item, line.postedOn)
   })
+}
+
+/**
+ * Whether a day is within 5 days of a day an item falls on, whether or not
+ * the item had started then.
+ * @param item - The item.
+ * @param on - The day, `YYYY-MM-DD`.
+ * @returns True when an occurrence is near.
+ */
+export function isNearOccurrence(item: ScheduledItem, on: string): boolean {
+  const from = addDays(on, -FORECAST_MATCH_DAYS)
+  return occurrences(reachingBack(item, from), from, addDays(on, FORECAST_MATCH_DAYS)).length > 0
 }
 
 /**

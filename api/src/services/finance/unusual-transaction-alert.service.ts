@@ -1,26 +1,35 @@
 /**
- * @file The unusual-transaction alert. A debit posted within the last 30
- * days of today (so importing a year of statements raises nothing for old
- * lines) on a live account, not flagged transfer, card payment, refund,
- * interest or fee, alerts when it is
+ * @file The unusual-transaction alert, decided by the daily run only. A debit
+ * is judged once, between 3 and 10 days after it was imported (Asia/Kolkata
+ * days), so an own-account transfer has time to pair with the other
+ * account's statement first and a threshold lowered later never reaches old
+ * lines. It must be posted within 60 days of today (so importing a year of
+ * statements raises nothing for old lines), sit on a live account, carry no
+ * transfer, card payment, refund, interest or fee flag, and not be a line of
+ * a confirmed outflow item on its account (the item's merchant, or within
+ * 10% of its amount and 5 days of a day it falls on). It alerts when it is
  * - large: at least the household's `largeTransactionMinor`, in-app and by
  *   email; or
  * - to a new merchant: at least `newMerchantMinor`, and no line of the
  *   household names the same normalised merchant in the 365 days before the
- *   line's date, in-app only, and only once the household's history reaches
- *   back 90 days before the line.
+ *   line's date, in-app only, and only once the line's own account has
+ *   history reaching back 90 days before the line. Of two such lines to one
+ *   merchant on one day, only the first alerts.
  * A line that is both is one alert, the large one. The settings are read
  * when the alert is decided; an alert already recorded is never changed.
  *
  * Alerts are `finance_alerts` rows sent by the shared outbox (`sendPending`).
- * The key `unusual:<accountId>:<fingerprint>` holds the line's stable identity,
- * so a re-run, or a statement deleted and imported again, never alerts twice. The notice names the account, the amount and the day, never the
- * merchant or the description, and its in-app notice sends the reader to the
- * Transactions page.
+ * The key `unusual:<accountId>:<fingerprint prefix>` holds the line's stable
+ * identity, so a re-run, or a statement deleted and imported again, never
+ * alerts twice. The notice names the account, the amount and the day, never
+ * the merchant or the description, and its in-app notice sends the reader to
+ * the Transactions page.
  */
 import {
   FINANCE_ALERT_TIME_ZONE,
   UNUSUAL_EXCLUDED_FLAGS,
+  UNUSUAL_IMPORT_MAX_AGE_DAYS,
+  UNUSUAL_IMPORT_MIN_AGE_DAYS,
   UNUSUAL_NEW_MERCHANT_LOOKBACK_DAYS,
   UNUSUAL_NEW_MERCHANT_MIN_HISTORY_DAYS,
   UNUSUAL_TRANSACTION_RECENT_DAYS,
@@ -30,8 +39,13 @@ import {
   FinanceAlertRepository,
   type UnusualCandidate,
 } from '@/repositories/finance-alert.repository'
+import {
+  FinanceExpectedItemRepository,
+  type ExpectedItemRow,
+} from '@/repositories/finance-expected-item.repository'
 import { withTransaction } from '@/services/database.service'
 import { sendPending } from '@/services/finance/card-alert.service'
+import { isItemAmount, isNearOccurrence } from '@/services/finance/forecast.service'
 import { getSettings } from '@/services/finance/settings.service'
 import { logger } from '@/services/logger.service'
 import { isoDayInZone } from '@/utilities/date-text.utilities'
@@ -39,6 +53,7 @@ import { addDays } from '@/utilities/finance-schedule.utilities'
 import { normaliseMerchant } from '@/utilities/finance-transaction.utilities'
 
 const alertRepository = new FinanceAlertRepository()
+const itemRepository = new FinanceExpectedItemRepository()
 
 /**
  * Thrown by the daily run when a household could not be evaluated or one of
@@ -70,14 +85,32 @@ export interface UnusualTransactionEvaluation {
 }
 
 /**
- * The dedupe key of a line's alert: its account and the first 32 hex digits
- * of its fingerprint (the whole column is 100 characters). Unlike the line's
- * id, the fingerprint survives deleting a statement and importing it again.
+ * The dedupe key of a line's alert: `unusual:<accountId>:<fingerprint
+ * prefix>`, the prefix being the fingerprint's first 32 hex digits, since
+ * the whole key must fit the 100-character column. Unlike the line's id,
+ * the fingerprint survives deleting a statement and importing it again.
  * @param line - The line.
  * @returns The key.
  */
 function unusualKey(line: UnusualCandidate): string {
   return `unusual:${line.accountId}:${line.fingerprint.slice(0, 32)}`
+}
+
+/**
+ * Whether a debit is a line of one of its account's confirmed outflow items:
+ * it names the item's merchant (both normalised), or its amount is within
+ * 10% of the item's and it was posted within 5 days of a day the item falls on.
+ * @param items - The account's confirmed outflow items.
+ * @param line - The debit.
+ * @returns True when the line is an item's.
+ */
+function isConfirmedItemLine(items: ExpectedItemRow[], line: UnusualCandidate): boolean {
+  const merchant = normaliseMerchant(line.merchant)
+  return items.some(
+    (item) =>
+      (item.matchMerchant !== null && normaliseMerchant(item.matchMerchant) === merchant) ||
+      (isItemAmount(item, line.amountMinor) && isNearOccurrence(item, line.postedOn))
+  )
 }
 
 /**
@@ -117,40 +150,54 @@ async function merchantDays(
 /**
  * Decide and send one household's unusual-transaction alerts as of an
  * instant, after first queueing any alert an earlier evaluation recorded but
- * could not send.
+ * could not send. Every line in the window is decided again, alerted or not,
+ * so which of two same-day lines to a new merchant alerts never depends on
+ * which run saw them.
  * @param tenantId - The household.
  * @param now - The instant; its Asia/Kolkata day is "today".
- * @param transactionIds - Only these lines (a reconcile pass's new lines); every recent debit when omitted.
  * @returns What it recorded and what is still unsent.
  * @throws {Error} When the transactions or the alerts cannot be read or written.
  */
 export async function evaluateUnusualTransactions(
   tenantId: string,
-  now: Date,
-  transactionIds?: string[]
+  now: Date
 ): Promise<UnusualTransactionEvaluation> {
   const today = isoDayInZone(now, FINANCE_ALERT_TIME_ZONE)
-  const since = addDays(today, -UNUSUAL_TRANSACTION_RECENT_DAYS)
   const settings = await getSettings(tenantId)
   // The smaller of the two amounts is the floor for any alert.
   const floor = Math.min(settings.newMerchantMinor, settings.largeTransactionMinor)
   const candidates = await alertRepository.listUnusualCandidates(
     tenantId,
-    since,
+    {
+      postedFrom: addDays(today, -UNUSUAL_TRANSACTION_RECENT_DAYS),
+      importedFrom: addDays(today, -UNUSUAL_IMPORT_MAX_AGE_DAYS),
+      importedTo: addDays(today, -UNUSUAL_IMPORT_MIN_AGE_DAYS),
+      timeZone: FINANCE_ALERT_TIME_ZONE,
+    },
     floor,
-    UNUSUAL_EXCLUDED_FLAGS,
-    transactionIds
+    UNUSUAL_EXCLUDED_FLAGS
   )
   const existing = await alertRepository.listExistingKeys(
     tenantId,
     candidates.map((line) => unusualKey(line))
   )
-  const fresh = candidates.filter((line) => !existing.has(unusualKey(line)))
-  const rows: NewFinanceAlert[] = []
-  const small = fresh.filter((line) => line.amountMinor < settings.largeTransactionMinor)
-  const earliest = small.length === 0 ? null : await alertRepository.earliestLineDay(tenantId)
+  const confirmed =
+    candidates.length === 0 ? [] : await itemRepository.listLive(tenantId, ['confirmed'])
+  const items = confirmed.filter((item) => item.direction === 'outflow')
+  const lines = candidates.filter(
+    (line) =>
+      !isConfirmedItemLine(
+        items.filter((item) => item.accountId === line.accountId),
+        line
+      )
+  )
+  const small = lines.filter((line) => line.amountMinor < settings.largeTransactionMinor)
+  const earliest =
+    small.length === 0
+      ? new Map<string, string>()
+      : await alertRepository.listEarliestLineDays(tenantId)
   const history =
-    small.length === 0 || earliest === null
+    small.length === 0
       ? new Map<string, string[]>()
       : await merchantDays(
           tenantId,
@@ -158,22 +205,28 @@ export async function evaluateUnusualTransactions(
           today,
           small.map((line) => line.merchant)
         )
-  for (const line of fresh) {
+  // Merchant and day of each line already found to alert, so a second line that day is not "new".
+  const alerted = new Set<string>()
+  const rows: NewFinanceAlert[] = []
+  for (const line of lines) {
+    const merchant = normaliseMerchant(line.merchant)
+    const claim = `${line.postedOn}|${merchant}`
     const isLarge = line.amountMinor >= settings.largeTransactionMinor
     if (!isLarge) {
-      // With under 90 days of history before the line, every merchant looks new.
+      // With under 90 days of history on its account before the line, every merchant looks new.
+      const first = earliest.get(line.accountId)
       if (
-        earliest === null ||
-        earliest > addDays(line.postedOn, -UNUSUAL_NEW_MERCHANT_MIN_HISTORY_DAYS)
+        first === undefined ||
+        first > addDays(line.postedOn, -UNUSUAL_NEW_MERCHANT_MIN_HISTORY_DAYS)
       ) {
         continue
       }
       const from = addDays(line.postedOn, -UNUSUAL_NEW_MERCHANT_LOOKBACK_DAYS)
-      const seen = history
-        .get(normaliseMerchant(line.merchant))
-        ?.some((day) => day >= from && day < line.postedOn)
-      if (seen === true) continue
+      const seen = history.get(merchant)?.some((day) => day >= from && day < line.postedOn)
+      if (seen === true || alerted.has(claim)) continue
     }
+    alerted.add(claim)
+    if (existing.has(unusualKey(line))) continue
     rows.push({
       tenantId,
       kind: 'unusual_transaction',
@@ -195,25 +248,7 @@ export async function evaluateUnusualTransactions(
 }
 
 /**
- * Evaluate the household's unusual-transaction alerts now, after a change to
- * its transactions. Never throws: the change is stored, and the daily run
- * decides and sends whatever this misses.
- * @param tenantId - The household.
- * @param transactionIds - The lines the pass stored, or undefined to read every recent debit.
- */
-export async function evaluateUnusualTransactionsQuietly(
-  tenantId: string,
-  transactionIds?: string[]
-): Promise<void> {
-  try {
-    await evaluateUnusualTransactions(tenantId, new Date(), transactionIds)
-  } catch (error) {
-    logger.error('The unusual transaction alerts could not be decided', { error, tenantId })
-  }
-}
-
-/**
- * The daily run: evaluate every household with a recent debit. A household
+ * The daily run: evaluate every household with a debit imported in the last 10 days. A household
  * that throws is logged and the others still run.
  * @param now - The instant; its Asia/Kolkata day is "today".
  * @returns How many households were evaluated.
@@ -221,8 +256,9 @@ export async function evaluateUnusualTransactionsQuietly(
  */
 export async function runUnusualTransactionAlerts(now: Date): Promise<{ households: number }> {
   const today = isoDayInZone(now, FINANCE_ALERT_TIME_ZONE)
-  const tenantIds = await alertRepository.listTenantIdsWithRecentDebits(
-    addDays(today, -UNUSUAL_TRANSACTION_RECENT_DAYS)
+  const tenantIds = await alertRepository.listTenantIdsWithRecentImports(
+    addDays(today, -UNUSUAL_IMPORT_MAX_AGE_DAYS),
+    FINANCE_ALERT_TIME_ZONE
   )
   let incomplete = 0
   for (const tenantId of tenantIds) {

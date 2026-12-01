@@ -3,10 +3,13 @@
  * notification queue with a fixed clock: a debit at or above the large
  * setting alerts in-app and by email, a debit at or above the new-merchant
  * setting to a merchant unseen in the prior 365 days alerts in-app only, and
- * one that is both is one large alert. Lines older than 30 days (a backfill),
- * credits and transfer, card-payment, refund, interest and fee lines never
- * alert. The merchant is compared normalised, the settings read when the
- * alert is decided, and one alert is kept per line. Fixtures are synthetic.
+ * one that is both is one large alert. Only the daily run judges, and only
+ * lines imported 3 to 10 days before and posted within 60 days of today.
+ * Credits, transfer, card-payment, refund, interest and fee lines, and lines
+ * of a confirmed outflow item never alert; a merchant is new only on an
+ * account with 90 days of history. The merchant is compared normalised, the
+ * settings read when the alert is decided, and one alert is kept per line.
+ * Fixtures are synthetic.
  */
 import { randomUUID } from 'node:crypto'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
@@ -14,10 +17,12 @@ import { FINANCE_ALERT_TIME_ZONE } from '@/constants/finance.constants'
 import type { Tenant } from '@/database/models/tenant.model'
 import type { User } from '@/database/models/user.model'
 import type { NotificationJobData } from '@/jobs/notification.job'
+import { FinanceExpectedItemRepository } from '@/repositories/finance-expected-item.repository'
 import { TenantRepository } from '@/repositories/tenant.repository'
 import { UserMembershipRepository } from '@/repositories/user-membership.repository'
 import { sql } from '@/services/database.service'
 import { reconcileQuietly } from '@/services/finance/finance-reconcile.service'
+import { matchTransfers } from '@/services/finance/transfer-matching.service'
 import {
   evaluateUnusualTransactions,
   runUnusualTransactionAlerts,
@@ -35,6 +40,7 @@ import { queuedJobs } from '../../../helpers/queue-jobs'
 
 const tenantRepository = new TenantRepository()
 const membershipRepository = new UserMembershipRepository()
+const itemRepository = new FinanceExpectedItemRepository()
 const tenantIds: string[] = []
 let maskCounter = 0
 
@@ -42,6 +48,16 @@ const TODAY = '2027-03-28'
 const NOW = new Date(`${TODAY}T10:00:00+05:30`)
 const LARGE = 5_000_000
 const NEW_MERCHANT = 1_000_000
+const DAY_MS = 86_400_000
+
+/**
+ * The test clock moved by whole days.
+ * @param days - Days after `NOW` (negative for before).
+ * @returns The instant.
+ */
+function at(days: number): Date {
+  return new Date(NOW.getTime() + days * DAY_MS)
+}
 
 beforeEach(async () => {
   await getNotificationQueue().obliterate({ force: true })
@@ -104,13 +120,15 @@ async function home(options: { anchor?: boolean } = {}): Promise<Home> {
  * Add a line to the household's account.
  * @param h - The household.
  * @param line - The line.
- * @param base - The base day, `YYYY-MM-DD`; the test clock's day by default.
  * @param line.daysAgo - How many days before the base day it was posted.
  * @param line.merchant - The merchant as stored.
  * @param line.amountMinor - Paise.
  * @param line.direction - Debit by default.
  * @param line.flags - Flags, none by default.
  * @param line.fingerprint - The line's fingerprint; a fresh one by default.
+ * @param line.importedDaysAgo - How many days before the clock it was imported; 4 by default.
+ * @param line.accountId - Its account; the household's account by default.
+ * @param clock - The base: its Asia/Kolkata day for `daysAgo`, its instant for `importedDaysAgo`. The test clock by default.
  * @returns The line's id.
  */
 async function addLine(
@@ -122,15 +140,62 @@ async function addLine(
     direction?: 'debit' | 'credit'
     flags?: string[]
     fingerprint?: string
+    importedDaysAgo?: number
+    accountId?: string
   },
-  base: string = TODAY
+  clock: Date = NOW
 ): Promise<string> {
+  const base = isoDayInZone(clock, FINANCE_ALERT_TIME_ZONE)
+  const importedAt = new Date(clock.getTime() - (line.importedDaysAgo ?? 4) * DAY_MS)
   const [row] = await sql<{ id: string }[]>`
-    insert into finance_transactions (tenant_id, account_id, statement_id, posted_on, description, merchant, amount_minor, direction, flags, fingerprint)
-    values (${h.tenant.id}, ${h.accountId}, ${h.statementId}, ${addDays(base, -line.daysAgo)}, ${line.merchant},
+    insert into finance_transactions (tenant_id, account_id, statement_id, posted_on, description, merchant, amount_minor, direction, flags, fingerprint, created_at)
+    values (${h.tenant.id}, ${line.accountId ?? h.accountId}, ${h.statementId}, ${addDays(base, -line.daysAgo)}, ${line.merchant},
             ${line.merchant}, ${line.amountMinor}, ${line.direction ?? 'debit'}, ${line.flags ?? []}::text[],
-            ${line.fingerprint ?? randomUUID().replaceAll('-', '').repeat(2)}) returning id`
+            ${line.fingerprint ?? randomUUID().replaceAll('-', '').repeat(2)}, ${importedAt.toISOString()}::timestamptz) returning id`
   return row!.id
+}
+
+/**
+ * Add an account to the household.
+ * @param h - The household.
+ * @param kind - The account kind.
+ * @param name - Its name.
+ * @returns Its id.
+ */
+async function addAccount(h: Home, kind: string, name: string): Promise<string> {
+  const [account] = await sql<{ id: string }[]>`
+    insert into finance_accounts (tenant_id, institution, kind, name, number_mask)
+    values (${h.tenant.id}, 'hdfc', ${kind}, ${name}, ${String(3000 + (maskCounter += 1))}) returning id`
+  return account!.id
+}
+
+/**
+ * A confirmed monthly outflow item on the household's account.
+ * @param h - The household.
+ * @param item - The item.
+ * @param item.amountMinor - Paise.
+ * @param item.day - Its day of the month.
+ * @param item.matchMerchant - The merchant it matches, or null.
+ */
+async function addConfirmedOutflow(
+  h: Home,
+  item: { amountMinor: number; day: number; matchMerchant: string | null }
+): Promise<void> {
+  await itemRepository.insert({
+    tenantId: h.tenant.id,
+    accountId: h.accountId,
+    name: 'TEST RENT',
+    direction: 'outflow',
+    amountMinor: item.amountMinor,
+    schedule: { kind: 'monthly', day: item.day },
+    startsOn: '2026-01-01',
+    endsOn: null,
+    categoryId: null,
+    matchMerchant: item.matchMerchant,
+    source: 'user',
+    status: 'confirmed',
+    createdByUserId: null,
+  })
 }
 
 /**
@@ -307,13 +372,165 @@ describe('unusual transaction alert', () => {
 
   it('backfill_is_quiet', async () => {
     const h = await home()
-    await addLine(h, { daysAgo: 31, merchant: 'FAKESHOP', amountMinor: LARGE * 2 })
+    await addLine(h, { daysAgo: 61, merchant: 'FAKESHOP', amountMinor: LARGE * 2 })
     await addLine(h, { daysAgo: 200, merchant: 'FAKESHOP', amountMinor: LARGE * 2 })
-    const edge = await addLine(h, { daysAgo: 30, merchant: 'EDGESHOP', amountMinor: LARGE })
+    const edge = await addLine(h, { daysAgo: 60, merchant: 'EDGESHOP', amountMinor: LARGE })
 
     await evaluateUnusualTransactions(h.tenant.id, NOW)
 
     expect(await keysOf(h)).toEqual([`unusual:${edge}`])
+  })
+
+  it('judges_lines_imported_3_to_10_days_ago', async () => {
+    const h = await home()
+    const two = await addLine(h, {
+      daysAgo: 2,
+      merchant: 'SHOP TWO',
+      amountMinor: LARGE,
+      importedDaysAgo: 2,
+    })
+    const three = await addLine(h, {
+      daysAgo: 3,
+      merchant: 'SHOP THREE',
+      amountMinor: LARGE,
+      importedDaysAgo: 3,
+    })
+    const ten = await addLine(h, {
+      daysAgo: 10,
+      merchant: 'SHOP TEN',
+      amountMinor: LARGE,
+      importedDaysAgo: 10,
+    })
+    await addLine(h, {
+      daysAgo: 11,
+      merchant: 'SHOP ELEVEN',
+      amountMinor: LARGE,
+      importedDaysAgo: 11,
+    })
+
+    await runUnusualTransactionAlerts(NOW)
+    expect(new Set(await keysOf(h))).toEqual(new Set([`unusual:${three}`, `unusual:${ten}`]))
+
+    // A day later the line imported two days ago is judged; the eleven-day one never is.
+    await runUnusualTransactionAlerts(at(1))
+    expect(new Set(await keysOf(h))).toEqual(
+      new Set([`unusual:${two}`, `unusual:${three}`, `unusual:${ten}`])
+    )
+  })
+
+  it('judges_an_old_line_imported_recently', async () => {
+    const h = await home()
+    const id = await addLine(h, { daysAgo: 50, merchant: 'FAKESHOP', amountMinor: LARGE })
+    await evaluateUnusualTransactions(h.tenant.id, NOW)
+    expect(await keysOf(h)).toEqual([`unusual:${id}`])
+  })
+
+  it('lowering_a_setting_does_not_reach_old_imports', async () => {
+    const h = await home()
+    await addLine(h, { daysAgo: 100, merchant: 'FAKESHOP', amountMinor: 100 })
+    await addLine(h, {
+      daysAgo: 12,
+      merchant: 'FAKESHOP',
+      amountMinor: 3_000_000,
+      importedDaysAgo: 11,
+    })
+    const recent = await addLine(h, { daysAgo: 5, merchant: 'FAKESHOP', amountMinor: 3_000_000 })
+    await evaluateUnusualTransactions(h.tenant.id, NOW)
+    expect(await alertsOf(h)).toEqual([])
+
+    await sql`update finance_settings set large_transaction_minor = 2000000 where tenant_id = ${h.tenant.id}`
+    await evaluateUnusualTransactions(h.tenant.id, NOW)
+    expect(await keysOf(h)).toEqual([`unusual:${recent}`])
+  })
+
+  it('own_transfer_paired_within_3_days_never_alerts', async () => {
+    const h = await home()
+    const other = await addAccount(h, 'savings', 'Spare account')
+    await addLine(h, { daysAgo: 4, merchant: 'NEFT OWN', amountMinor: LARGE, importedDaysAgo: 4 })
+    // Two days after the import nothing is judged yet.
+    await evaluateUnusualTransactions(h.tenant.id, at(-2))
+    expect(await alertsOf(h)).toEqual([])
+
+    // The other account's statement arrives and the two legs pair.
+    await addLine(h, {
+      daysAgo: 4,
+      merchant: 'NEFT OWN',
+      amountMinor: LARGE,
+      direction: 'credit',
+      importedDaysAgo: 2,
+      accountId: other,
+    })
+    await matchTransfers(h.tenant.id)
+    await runUnusualTransactionAlerts(NOW)
+
+    expect(await alertsOf(h)).toEqual([])
+  })
+
+  it('new_merchant_needs_history_on_its_own_account', async () => {
+    // A year of savings history, and a card added a month ago.
+    const h = await home()
+    await addLine(h, { daysAgo: 365, merchant: 'GROCER', amountMinor: 100 })
+    const card = await addAccount(h, 'credit_card', 'Card A')
+    await addLine(h, { daysAgo: 30, merchant: 'CAFE', amountMinor: 100, accountId: card })
+    await addLine(h, {
+      daysAgo: 1,
+      merchant: 'NEWSHOP',
+      amountMinor: NEW_MERCHANT,
+      accountId: card,
+    })
+    const savings = await addLine(h, {
+      daysAgo: 1,
+      merchant: 'OTHERSHOP',
+      amountMinor: NEW_MERCHANT,
+    })
+
+    await evaluateUnusualTransactions(h.tenant.id, NOW)
+
+    expect(await keysOf(h)).toEqual([`unusual:${savings}`])
+  })
+
+  it('confirmed_outflow_item_lines_never_alert', async () => {
+    const h = await home()
+    // A rent item naming its merchant, and one matched by amount near its day (the 5th).
+    await addConfirmedOutflow(h, {
+      amountMinor: 6_000_000,
+      day: 20,
+      matchMerchant: 'Fake Landlord',
+    })
+    await addConfirmedOutflow(h, { amountMinor: 6_000_000, day: 5, matchMerchant: 'SOMEONE ELSE' })
+    await addLine(h, { daysAgo: 30, merchant: 'FAKE  LANDLORD', amountMinor: 6_000_000 })
+    // 2027-03-07: two days after the 5th, 10% over the amount.
+    await addLine(h, { daysAgo: 21, merchant: 'NEFT RENT', amountMinor: 6_600_000 })
+    // Near the 5th but 12% over: not the item.
+    const over = await addLine(h, { daysAgo: 21, merchant: 'NEFT MORE', amountMinor: 6_720_000 })
+    // The amount, but 8 days from the 5th and 7 from the 20th: not an item's.
+    const far = await addLine(h, { daysAgo: 15, merchant: 'NEFT LATER', amountMinor: 6_000_000 })
+    // The same rent on another account: not this account's item.
+    const other = await addAccount(h, 'savings', 'Spare account')
+    const elsewhere = await addLine(h, {
+      daysAgo: 30,
+      merchant: 'FAKE LANDLORD',
+      amountMinor: 6_000_000,
+      accountId: other,
+    })
+
+    await evaluateUnusualTransactions(h.tenant.id, NOW)
+
+    expect(new Set(await keysOf(h))).toEqual(
+      new Set([`unusual:${over}`, `unusual:${far}`, `unusual:${elsewhere}`])
+    )
+  })
+
+  it('same_day_new_merchant_alerts_once', async () => {
+    const h = await home()
+    const first = await addLine(h, { daysAgo: 2, merchant: 'NEWSHOP', amountMinor: NEW_MERCHANT })
+    await addLine(h, { daysAgo: 2, merchant: 'newshop', amountMinor: NEW_MERCHANT * 2 })
+
+    await runUnusualTransactionAlerts(NOW)
+    await runUnusualTransactionAlerts(at(1))
+
+    expect(await keysOf(h)).toEqual([`unusual:${first}`])
+    expect(await noticesOf(h)).toHaveLength(2)
   })
 
   it('excluded_flags_never_alert', async () => {
@@ -388,14 +605,6 @@ describe('unusual transaction alert', () => {
     expect(await alertsOf(h)).toHaveLength(1)
   })
 
-  it('only_listed_transactions_when_ids_given', async () => {
-    const h = await home()
-    const a = await addLine(h, { daysAgo: 1, merchant: 'SHOP A', amountMinor: LARGE })
-    await addLine(h, { daysAgo: 1, merchant: 'SHOP B', amountMinor: LARGE })
-    await evaluateUnusualTransactions(h.tenant.id, NOW, [a])
-    expect(await keysOf(h)).toEqual([`unusual:${a}`])
-  })
-
   it('dedupes_on_rerun', async () => {
     const h = await home()
     await addLine(h, { daysAgo: 1, merchant: 'FAKESHOP', amountMinor: LARGE })
@@ -428,17 +637,20 @@ describe('unusual transaction alert', () => {
     expect(rendered.text).not.toContain('FAKESHOP')
   })
 
-  it('reconcile_pass_alerts_listed_lines_only', async () => {
-    const today = isoDayInZone(new Date(), FINANCE_ALERT_TIME_ZONE)
+  it('reconcile_pass_never_judges', async () => {
+    const now = new Date()
     const h = await home()
-    const listed = await addLine(h, { daysAgo: 0, merchant: 'SHOP A', amountMinor: LARGE }, today)
-    await addLine(h, { daysAgo: 0, merchant: 'SHOP B', amountMinor: LARGE }, today)
+    await addLine(
+      h,
+      { daysAgo: 0, merchant: 'SHOP A', amountMinor: LARGE, importedDaysAgo: 0 },
+      now
+    )
 
-    await reconcileQuietly(h.tenant.id, [listed], { useAi: false })
-    expect(await keysOf(h)).toEqual([`unusual:${listed}`])
-
-    // A pass with no listed lines reads every recent debit.
     await reconcileQuietly(h.tenant.id, undefined, { useAi: false })
-    expect(await alertsOf(h)).toHaveLength(2)
+    expect(await alertsOf(h)).toEqual([])
+
+    // The daily run three days on judges it.
+    await runUnusualTransactionAlerts(new Date(now.getTime() + 3 * DAY_MS))
+    expect(await alertsOf(h)).toHaveLength(1)
   })
 })

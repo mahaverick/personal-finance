@@ -510,9 +510,7 @@ describe('triggers', () => {
 
     await reconcileQuietly(h.tenant.id, undefined, { useAi: false })
 
-    // The pass also reads the line as a payment to a new merchant.
-    const kinds = await kindsOf(h)
-    expect(kinds.filter((kind) => kind.startsWith('budget'))).toEqual(['budget_exceeded'])
+    expect(await kindsOf(h)).toEqual(['budget_exceeded'])
   })
 
   it('daily_run_visits_households_with_budgets', async () => {

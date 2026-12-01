@@ -624,7 +624,20 @@ export const FINANCE_UNUSUAL_ALERT_KINDS = ['unusual_transaction'] as const
  * Only debits posted within this many days of today can alert, so importing a
  * year of statements raises no alert for old lines.
  */
-export const UNUSUAL_TRANSACTION_RECENT_DAYS = 30
+export const UNUSUAL_TRANSACTION_RECENT_DAYS = 60
+
+/**
+ * A line is judged once it has been in the household this many days (by its
+ * Asia/Kolkata import day), so an own-account transfer has time to pair with
+ * the other account's statement before it can look unusual.
+ */
+export const UNUSUAL_IMPORT_MIN_AGE_DAYS = 3
+
+/**
+ * A line imported more than this many days ago is never judged, so a
+ * threshold lowered later does not alert on old lines.
+ */
+export const UNUSUAL_IMPORT_MAX_AGE_DAYS = 10
 
 /**
  * A merchant is new when no line of the household names it in this many days
@@ -633,9 +646,9 @@ export const UNUSUAL_TRANSACTION_RECENT_DAYS = 30
 export const UNUSUAL_NEW_MERCHANT_LOOKBACK_DAYS = 365
 
 /**
- * A merchant counts as new only once the household's history reaches back
- * this many days before the line; a household that has just begun importing
- * has no history to call a merchant new against.
+ * A merchant counts as new only once the line's account has history reaching
+ * back this many days before the line; an account that has just begun
+ * importing has no history to call a merchant new against.
  */
 export const UNUSUAL_NEW_MERCHANT_MIN_HISTORY_DAYS = 90
 
