@@ -6,6 +6,9 @@
  * the balance is below zero and the balance then (an account whose balance
  * is more than 60 days old never alerts), never a merchant or an
  * item. Accounts with no known balance have no forecast and never alert.
+ * Until the forecast has income nothing alerts: not for any account while
+ * no savings account has a confirmed inflow item, and not for an account
+ * with a suggested inflow item still waiting.
  *
  * Alerts are `finance_alerts` rows sent by the shared outbox (`sendPending`).
  * The key `forecast-short:<accountId>:<YYYY-MM>` holds the account and the
@@ -21,7 +24,7 @@ import type { NewFinanceAlert } from '@/database/models/finance-alert.model'
 import { FinanceAlertRepository } from '@/repositories/finance-alert.repository'
 import { withTransaction } from '@/services/database.service'
 import { sendPending } from '@/services/finance/card-alert.service'
-import { getForecast } from '@/services/finance/forecast.service'
+import { getForecast, getIncomeState } from '@/services/finance/forecast.service'
 import { logger } from '@/services/logger.service'
 import { isoDayInZone } from '@/utilities/date-text.utilities'
 import { addDays } from '@/utilities/finance-schedule.utilities'
@@ -76,13 +79,16 @@ export async function evaluateForecastAlerts(
   const rows: NewFinanceAlert[] = []
   const hasSavings = await alertRepository.hasLiveSavings(tenantId)
   const forecast = hasSavings ? await getForecast(tenantId, today, FORECAST_ALERT_DAYS) : null
-  const accounts = forecast?.accounts ?? []
+  // No alerts while the forecast is known to lack income (spec 6.4).
+  const income = hasSavings ? await getIncomeState(tenantId) : null
+  const accounts = income?.status === 'none_confirmed' ? [] : (forecast?.accounts ?? [])
   const lastDay = addDays(today, FORECAST_ALERT_DAYS)
   const oldestBalance = addDays(today, -FORECAST_ALERT_MAX_BALANCE_AGE_DAYS)
   for (const account of accounts) {
     const dedupeKey = `forecast-short:${account.accountId}:${month}`
     // A balance too old to warn by email is shown on the page only.
     if (account.startOn < oldestBalance || keys.has(dedupeKey)) continue
+    if (income?.suggestedAccountIds.has(account.accountId) === true) continue
     // The window is today to today + 30, not the balance date onwards.
     const below = account.days.find(
       (day) => day.on >= today && day.on <= lastDay && day.balanceMinor < 0

@@ -155,6 +155,12 @@ export interface ProjectionInput {
  */
 export interface Forecast {
   today: string
+  /**
+   * Whether the forecast has income: `none_confirmed` when no live savings
+   * account has a confirmed inflow item, else `suggestions_pending` when one
+   * has a suggested inflow item, else `ok`.
+   */
+  incomeStatus: IncomeStatus
   accounts: (AccountForecast & {
     accountId: string
     name: string
@@ -501,6 +507,59 @@ function byName(a: FinanceAccount, b: FinanceAccount): number {
 }
 
 /**
+ * Whether the household's forecast has its income in it.
+ */
+type IncomeStatus = 'ok' | 'suggestions_pending' | 'none_confirmed'
+
+/**
+ * What the household's inflow items say about its income.
+ */
+export interface IncomeState {
+  status: IncomeStatus
+  /**
+   * The live savings accounts with a suggested inflow item.
+   */
+  suggestedAccountIds: Set<string>
+}
+
+/**
+ * The household's income state from its live accounts and its confirmed and
+ * suggested items (items on deleted accounts or deleted items are never
+ * listed, and only savings accounts count).
+ * @param accounts - The live accounts.
+ * @param items - The live confirmed and suggested items.
+ * @returns The status and the savings accounts with a suggested inflow.
+ */
+function incomeStateOf(accounts: FinanceAccount[], items: ExpectedItemRow[]): IncomeState {
+  const savingsIds = new Set(
+    accounts.filter((account) => account.kind === 'savings').map((account) => account.id)
+  )
+  const inflows = items.filter(
+    (item) => item.direction === 'inflow' && savingsIds.has(item.accountId)
+  )
+  const suggestedAccountIds = new Set(
+    inflows.filter((item) => item.status === 'suggested').map((item) => item.accountId)
+  )
+  let status: IncomeStatus = 'ok'
+  if (!inflows.some((item) => item.status === 'confirmed')) status = 'none_confirmed'
+  else if (suggestedAccountIds.size > 0) status = 'suggestions_pending'
+  return { status, suggestedAccountIds }
+}
+
+/**
+ * The household's income state now.
+ * @param tenantId - The household.
+ * @returns The status and the accounts with a suggested inflow.
+ */
+export async function getIncomeState(tenantId: string): Promise<IncomeState> {
+  const [accounts, items] = await Promise.all([
+    accountRepository.listLive(tenantId),
+    itemRepository.listLive(tenantId, ['confirmed', 'suggested']),
+  ])
+  return incomeStateOf(accounts, items)
+}
+
+/**
  * The household's forecast through today plus some days.
  * @param tenantId - The household.
  * @param today - Today, `YYYY-MM-DD` in Asia/Kolkata.
@@ -514,11 +573,13 @@ export async function getForecast(
   days: number
 ): Promise<Forecast> {
   const endOn = addDays(today, days)
-  const [accounts, statements, items] = await Promise.all([
+  const [accounts, statements, allItems] = await Promise.all([
     accountRepository.listLive(tenantId),
     alertRepository.listCardStatements(tenantId),
-    itemRepository.listLive(tenantId, ['confirmed']),
+    itemRepository.listLive(tenantId, ['confirmed', 'suggested']),
   ])
+  const income = incomeStateOf(accounts, allItems)
+  const items = allItems.filter((item) => item.status === 'confirmed')
   const kindOf = new Map(accounts.map((account) => [account.id, account.kind]))
   const unlinkedCards = accounts
     .filter((account) => account.kind === 'credit_card')
@@ -535,7 +596,13 @@ export async function getForecast(
       return reason === null ? [] : [{ accountId: card.id, name: card.name, reason }]
     })
 
-  const forecast: Forecast = { today, accounts: [], unlinkedCards, stale: [] }
+  const forecast: Forecast = {
+    today,
+    incomeStatus: income.status,
+    accounts: [],
+    unlinkedCards,
+    stale: [],
+  }
   for (const account of accounts.filter((row) => row.kind === 'savings').toSorted(byName)) {
     const balance = await alertRepository.latestBalance(tenantId, account.id)
     if (balance === undefined) {

@@ -553,6 +553,70 @@ describe('GET /finance/forecast', () => {
     ])
   })
 
+  it('income_status_values', async () => {
+    const h = await home()
+    const income = { amountMinor: 5_000_000, schedule: { kind: 'once', on: '2029-01-01' } as const }
+    const year = { ...income, startsOn: '2029-01-01', direction: 'inflow' as const }
+    /**
+     * The household's income status now.
+     * @returns The status.
+     */
+    const status = async (): Promise<string> => {
+      const forecast = await getForecast(h.tenant.id, TODAY, 90)
+      return forecast.incomeStatus
+    }
+
+    // No items, an outflow, a dismissed inflow: none confirmed.
+    expect(await status()).toBe('none_confirmed')
+    await addItem(h, {
+      name: 'Rent',
+      amountMinor: 100,
+      schedule: income.schedule,
+      startsOn: year.startsOn,
+    })
+    const dismissed = await addItem(h, { ...year, name: 'Old pay', status: 'dismissed' })
+    expect(await status()).toBe('none_confirmed')
+
+    // A suggestion alone: still none confirmed (no confirmed inflow anywhere).
+    const suggested = await addItem(h, { ...year, name: 'Pay', status: 'suggested' })
+    expect(await status()).toBe('none_confirmed')
+
+    // A confirmed inflow plus a pending suggestion: pending.
+    const confirmed = await addItem(h, { ...year, name: 'Salary' })
+    expect(await status()).toBe('suggestions_pending')
+
+    // Confirmed only: ok.
+    await sql`update finance_expected_items set status = 'dismissed' where id = ${suggested}`
+    expect(await status()).toBe('ok')
+
+    // A confirmed inflow on a deleted item or a deleted account does not count.
+    await sql`update finance_expected_items set deleted_at = now() where id = ${confirmed}`
+    expect(await status()).toBe('none_confirmed')
+    const gone = await addAccount(h.tenant.id, 'savings', 'Old account')
+    await itemRepository.insert({
+      tenantId: h.tenant.id,
+      accountId: gone.id,
+      name: 'Gone pay',
+      direction: 'inflow',
+      amountMinor: 100,
+      schedule: income.schedule,
+      startsOn: year.startsOn,
+      endsOn: null,
+      categoryId: null,
+      matchMerchant: null,
+      source: 'user',
+      status: 'confirmed',
+      createdByUserId: null,
+    })
+    await sql`update finance_accounts set deleted_at = now() where id = ${gone.id}`
+    expect(await status()).toBe('none_confirmed')
+    expect(dismissed).toBeTruthy()
+
+    // The route carries it.
+    const body = data<Forecast>(await getRoute(h))
+    expect(body.incomeStatus).toBe('none_confirmed')
+  })
+
   it('stale_and_unlinked', async () => {
     const h = await home()
     // The savings account has no balance; Card A is paid from it.

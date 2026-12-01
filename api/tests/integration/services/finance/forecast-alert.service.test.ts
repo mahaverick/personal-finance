@@ -71,9 +71,10 @@ interface Home {
  * A household whose savings account closed a statement on a day.
  * @param balanceOn - The balance date.
  * @param closingMinor - The closing balance.
+ * @param hasIncome - Whether it has a confirmed inflow item; true by default.
  * @returns The household.
  */
-async function home(balanceOn: string, closingMinor: number): Promise<Home> {
+async function home(balanceOn: string, closingMinor: number, hasIncome = true): Promise<Home> {
   const owner = await createTrackedUser({ firstName: 'Asha', lastName: 'Rao' })
   const partner = await createTrackedUser({ firstName: 'Ravi', lastName: 'Rao' })
   const tenant = await tenantRepository.create({
@@ -90,7 +91,10 @@ async function home(balanceOn: string, closingMinor: number): Promise<Home> {
     insert into finance_statements (tenant_id, account_id, file_key, file_sha256, byte_size, status, period_start, period_end, summary)
     values (${tenant.id}, ${savings!.id}, ${`k/${randomUUID()}`}, ${randomUUID().replaceAll('-', '').repeat(2)}, 1,
             'imported', ${addDays(balanceOn, -30)}, ${balanceOn}, ${JSON.stringify({ closing_minor: closingMinor })}::jsonb)`
-  return { tenant, owner, partner, savingsId: savings!.id }
+  const household = { tenant, owner, partner, savingsId: savings!.id }
+  // Income is known unless a test says otherwise.
+  if (hasIncome) await addIncome(household, 'confirmed')
+  return household
 }
 
 /**
@@ -116,6 +120,36 @@ async function addRent(h: Home, name: string, amountMinor: number, on: string): 
     status: 'confirmed',
     createdByUserId: null,
   })
+}
+
+/**
+ * An inflow item on the savings account, far enough ahead not to move the
+ * forecast (a confirmed one is "income known").
+ * @param h - The household.
+ * @param status - Its status.
+ * @param accountId - Its account; the savings account by default.
+ */
+async function addIncome(
+  h: Home,
+  status: 'suggested' | 'confirmed' | 'dismissed',
+  accountId = h.savingsId
+): Promise<string> {
+  const row = await itemRepository.insert({
+    tenantId: h.tenant.id,
+    accountId,
+    name: 'TEST SALARY',
+    direction: 'inflow',
+    amountMinor: 100,
+    schedule: { kind: 'once', on: '2029-01-01' },
+    startsOn: '2029-01-01',
+    endsOn: null,
+    categoryId: null,
+    matchMerchant: null,
+    source: 'user',
+    status,
+    createdByUserId: null,
+  })
+  return row.id
 }
 
 /**
@@ -241,6 +275,69 @@ describe('forecast shortfall alert', () => {
     await addRent(h, 'TEST RENT', 2_500_000, '2027-04-05')
     await evaluateForecastAlerts(h.tenant.id, NOW)
     expect(await alertsOf(h)).toEqual([])
+  })
+})
+
+describe('onboarding income guard', () => {
+  it('no_shortfall_without_income', async () => {
+    const h = await home(TODAY, 1_000_000, false)
+    await addRent(h, 'TEST RENT', 2_500_000, '2027-04-05')
+    await evaluateForecastAlerts(h.tenant.id, NOW)
+    expect(await alertsOf(h)).toEqual([])
+    expect(await noticesOf(h)).toEqual([])
+  })
+
+  it('no_shortfall_while_inflow_suggestion_pending', async () => {
+    const h = await home(TODAY, 1_000_000)
+    await addRent(h, 'TEST RENT', 2_500_000, '2027-04-05')
+    const suggestedId = await addIncome(h, 'suggested')
+    const [other] = await sql<{ id: string }[]>`
+      insert into finance_accounts (tenant_id, institution, kind, name, number_mask)
+      values (${h.tenant.id}, 'hdfc', 'savings', 'Other account', '3002') returning id`
+    await sql`
+      insert into finance_statements (tenant_id, account_id, file_key, file_sha256, byte_size, status, period_start, period_end, summary)
+      values (${h.tenant.id}, ${other!.id}, ${`k/${randomUUID()}`}, ${randomUUID().replaceAll('-', '').repeat(2)}, 1,
+              'imported', ${addDays(TODAY, -30)}, ${TODAY}, ${JSON.stringify({ closing_minor: 1_000_000 })}::jsonb)`
+    await itemRepository.insert({
+      tenantId: h.tenant.id,
+      accountId: other!.id,
+      name: 'OTHER RENT',
+      direction: 'outflow',
+      amountMinor: 2_500_000,
+      schedule: { kind: 'monthly', day: 5 },
+      startsOn: '2027-04-05',
+      endsOn: null,
+      categoryId: null,
+      matchMerchant: null,
+      source: 'user',
+      status: 'confirmed',
+      createdByUserId: null,
+    })
+
+    await evaluateForecastAlerts(h.tenant.id, NOW)
+
+    // Only the account without a pending suggestion alerts.
+    const first = await alertsOf(h)
+    expect(first.map((alert) => alert.accountId)).toEqual([other!.id])
+
+    // Dismissing the suggestion releases the first account.
+    await sql`update finance_expected_items set status = 'dismissed' where id = ${suggestedId}`
+    await evaluateForecastAlerts(h.tenant.id, NOW)
+    const both = await alertsOf(h)
+    expect(new Set(both.map((alert) => alert.accountId))).toEqual(new Set([h.savingsId, other!.id]))
+  })
+
+  it('shortfall_after_income_confirmed', async () => {
+    const h = await home(TODAY, 1_000_000, false)
+    await addRent(h, 'TEST RENT', 2_500_000, '2027-04-05')
+    const incomeId = await addIncome(h, 'suggested')
+    await evaluateForecastAlerts(h.tenant.id, NOW)
+    expect(await alertsOf(h)).toEqual([])
+
+    await sql`update finance_expected_items set status = 'confirmed' where id = ${incomeId}`
+    await evaluateForecastAlerts(h.tenant.id, NOW)
+
+    expect(await alertsOf(h)).toHaveLength(1)
   })
 })
 
