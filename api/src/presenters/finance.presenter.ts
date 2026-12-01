@@ -37,6 +37,10 @@ export interface FinanceAccountView {
   numberMask: string
   ownerMemberId: string | null
   paysFromAccountId: string | null
+  /**
+   * Whether the statement-overdue alert reminds the household about it.
+   */
+  statementRemindersEnabled: boolean
   hasPassword: boolean
   createdAt: string
   updatedAt: string
@@ -73,6 +77,7 @@ export function presentFinanceAccount(row: FinanceAccount): FinanceAccountView {
     numberMask: row.numberMask,
     ownerMemberId: row.ownerMemberId,
     paysFromAccountId: row.paysFromAccountId,
+    statementRemindersEnabled: row.statementRemindersEnabled,
     hasPassword: row.passwordSealed !== null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

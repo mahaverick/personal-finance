@@ -432,6 +432,45 @@ describe('finance accounts', () => {
     expect(envelope<null>(foreign).errors).toHaveProperty('ownerMemberId')
   })
 
+  it('turns statement reminders off and on', async () => {
+    const { token, tenant } = await household()
+    const viewer = await createTrackedUser()
+    await userMembershipRepository.create({
+      userId: viewer.id,
+      tenantId: tenant.id,
+      role: 'viewer',
+    })
+    const created = accountOf(await createAccount(tenant, token))
+    expect(created.statementRemindersEnabled).toBe(true)
+
+    const off = await write('patch', tenant, token, `/accounts/${created.id}`, {
+      statementRemindersEnabled: false,
+    })
+    const refused = await write(
+      'patch',
+      tenant,
+      strongSessionToken(viewer),
+      `/accounts/${created.id}`,
+      {
+        statementRemindersEnabled: true,
+      }
+    )
+    const invalid = await write('patch', tenant, token, `/accounts/${created.id}`, {
+      statementRemindersEnabled: 'no',
+    })
+
+    expect(off.status).toBe(200)
+    expect(accountOf(off).statementRemindersEnabled).toBe(false)
+    expect(refused.status).toBe(403)
+    expect(invalid.status).toBe(400)
+    expect(accountsOf(await read(tenant, token, '/accounts'))[0]?.statementRemindersEnabled).toBe(
+      false
+    )
+    const [audit] = await sql<{ metadata: { changed: string[] } }[]>`
+      select metadata from audit_logs where tenant_id = ${tenant.id} and action = 'finance.account_updated'`
+    expect(audit?.metadata.changed).toEqual(['statementRemindersEnabled'])
+  })
+
   it('does not touch another household’s account', async () => {
     const { token, tenant } = await household()
     const other = await household()

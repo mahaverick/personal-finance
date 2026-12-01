@@ -471,9 +471,10 @@ export class FinanceAlertRepository {
   }
 
   /**
-   * Each live account of the household that has an imported statement
-   * (imported or needing review) with a period, and the last day any of them
-   * reaches. An account without one is not listed.
+   * Each live savings account and card of the household with statement
+   * reminders on that has an imported statement (imported or needing review)
+   * with a period, and the last day any of them reaches. Any other account is
+   * not listed.
    * @param tenantId - The household.
    * @param executor - Where to run the query. Defaults to the pool.
    * @returns One row per account.
@@ -488,6 +489,7 @@ export class FinanceAlertRepository {
       from finance_accounts a
       join finance_statements s on s.account_id = a.id and s.tenant_id = a.tenant_id
       where a.tenant_id = ${tenantId} and a.deleted_at is null
+        and a.kind in ('savings', 'credit_card') and a.statement_reminders_enabled
         and s.status in ('imported', 'needs_review') and s.period_end is not null
       group by a.id, a.name, a.kind
       order by a.name, a.id`)

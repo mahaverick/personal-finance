@@ -428,6 +428,13 @@
       "when": 1796083668775,
       "tag": "0060_unusual_transaction_alert",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796087460997,
+      "tag": "0061_account_statement_reminders",
+      "breakpoints": true
     }
   ]
 }

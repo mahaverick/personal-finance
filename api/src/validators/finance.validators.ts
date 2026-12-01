@@ -158,6 +158,7 @@ export const updateFinanceAccountSchema = z.strictObject({
   name: nameField('Name').optional(),
   ownerMemberId: id.nullable().optional(),
   paysFromAccountId: id.nullable().optional(),
+  statementRemindersEnabled: z.boolean().optional(),
 })
 
 /**

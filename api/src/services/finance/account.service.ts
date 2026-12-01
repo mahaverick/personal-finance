@@ -206,7 +206,8 @@ export async function createAccount(
 }
 
 /**
- * Change an account's name, owner, pay-from account or statement format.
+ * Change an account's name, owner, pay-from account, statement format or
+ * whether its statements are reminded.
  * @param actor - The signed-in member.
  * @param tenantId - The household.
  * @param accountId - The account.
@@ -230,6 +231,7 @@ export async function updateAccount(
       'name',
       'ownerMemberId',
       'paysFromAccountId',
+      'statementRemindersEnabled',
     ] as const) {
       if (input[field] !== undefined && input[field] !== current[field]) {
         changes[field] = input[field]

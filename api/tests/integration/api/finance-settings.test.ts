@@ -187,10 +187,15 @@ describe('finance settings', () => {
     await sql`
       insert into finance_accounts (tenant_id, institution, kind, name, number_mask)
       values (${h.tenant.id}, 'hdfc', 'savings', 'Empty account', '4003')`
+    // Reminders turned off: never listed, however old its statement.
+    const [quiet] = await sql<{ id: string }[]>`
+      insert into finance_accounts (tenant_id, institution, kind, name, number_mask, statement_reminders_enabled)
+      values (${h.tenant.id}, 'hdfc', 'credit_card', 'Card B', '4004', false) returning id`
     const today = new Date().toISOString().slice(0, 10)
     for (const [accountId, ago] of [
       [card!.id, 60],
       [savings!.id, 5],
+      [quiet!.id, 90],
     ] as const) {
       const end = new Date(Date.parse(`${today}T00:00:00Z`) - ago * 86_400_000)
         .toISOString()

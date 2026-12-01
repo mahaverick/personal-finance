@@ -187,6 +187,36 @@ describe('statement overdue alert', () => {
     expect(await overdueAccounts(h.tenant.id, TODAY)).toHaveLength(1)
   })
 
+  it('only_savings_and_cards_are_overdue', async () => {
+    const h = await home()
+    for (const kind of ['prepaid', 'broker', 'loan', 'other']) {
+      const account = await addAccount(h, kind, `Old ${kind}`)
+      await addStatement(h, account, addDays(TODAY, -200))
+    }
+    expect(await overdueAccounts(h.tenant.id, TODAY)).toEqual([])
+    await evaluateStatementOverdueAlerts(h.tenant.id, NOW)
+    expect(await alertsOf(h)).toEqual([])
+  })
+
+  it('reminders_off_never_overdue', async () => {
+    const h = await home()
+    const card = await addAccount(h, 'credit_card', 'Card A')
+    await addStatement(h, card, addDays(TODAY, -90))
+    const savings = await addAccount(h, 'savings', 'Salary account')
+    await addStatement(h, savings, addDays(TODAY, -90))
+    await sql`update finance_accounts set statement_reminders_enabled = false where tenant_id = ${h.tenant.id}`
+
+    expect(await overdueAccounts(h.tenant.id, TODAY)).toEqual([])
+    await evaluateStatementOverdueAlerts(h.tenant.id, NOW)
+    expect(await alertsOf(h)).toEqual([])
+    expect(await noticesOf(h)).toEqual([])
+
+    // Turned back on, the savings account is overdue again.
+    await sql`update finance_accounts set statement_reminders_enabled = true where id = ${savings}`
+    const again = await overdueAccounts(h.tenant.id, TODAY)
+    expect(again.map((row) => row.accountId)).toEqual([savings])
+  })
+
   it('reads_defaults_on_first_use', async () => {
     const h = await home()
     const settings = await getSettings(h.tenant.id)

@@ -1,10 +1,12 @@
 /**
- * @file The statement-overdue alert. A live account with at least one
- * imported statement (status imported or needs_review) is overdue when
- * today is later than its latest statement's last day plus the rule: for a
- * credit card 38 days (a 31-day cycle and 7 days for the bill to arrive),
- * for every other kind the household's `statementOverdueDays`. An account
- * with no statement is never overdue (the Accounts page shows it empty).
+ * @file The statement-overdue alert. A live savings account or credit card
+ * with statement reminders on (`statementRemindersEnabled`, the default) and
+ * at least one imported statement (status imported or needs_review) is
+ * overdue when today is later than its latest statement's last day plus the
+ * rule: for a credit card 38 days (a 31-day cycle and 7 days for the bill to
+ * arrive), for a savings account the household's `statementOverdueDays`.
+ * Other kinds of account, an account with reminders off and an account with
+ * no statement (the Accounts page shows it empty) are never overdue.
  *
  * Alerts are `finance_alerts` rows sent by the shared outbox (`sendPending`),
  * in-app and by email to every active member. The key
@@ -58,9 +60,10 @@ export interface OverdueAccount {
 }
 
 /**
- * The household's accounts whose latest imported statement is overdue on a
- * day: today later than the statement's last day plus 38 days for a credit
- * card, or plus the household's `statementOverdueDays` for any other kind.
+ * The household's savings accounts and cards with reminders on whose latest
+ * imported statement is overdue on a day: today later than the statement's
+ * last day plus 38 days for a credit card, or plus the household's
+ * `statementOverdueDays` for a savings account.
  * @param tenantId - The household.
  * @param today - The day, `YYYY-MM-DD` (the household's Asia/Kolkata day).
  * @returns The overdue accounts, by name.
