@@ -33,6 +33,7 @@ import {
   FINANCE_BUDGET_ALERT_KINDS,
   FINANCE_FORECAST_ALERT_KINDS,
   FINANCE_STATEMENT_ALERT_KINDS,
+  FINANCE_UNUSUAL_ALERT_KINDS,
   type FinanceAlertKind,
   type FinanceCardAlertKind,
 } from '@/constants/finance.constants'
@@ -66,6 +67,10 @@ import {
   statementOverdueAlertCopy,
   type StatementOverdueAlertFacts,
 } from '@/templates/email/finance-statement-overdue-alert.template'
+import {
+  unusualTransactionAlertCopy,
+  type UnusualTransactionAlertFacts,
+} from '@/templates/email/finance-unusual-transaction-alert.template'
 
 const alertRepository = new FinanceAlertRepository()
 const membershipRepository = new UserMembershipRepository()
@@ -96,6 +101,7 @@ const NOTIFICATION_TYPE_OF: Record<FinanceAlertKind, NotificationType> = {
   spend_target_reached: 'finance_spend_target_reached',
   forecast_shortfall: 'finance_forecast_shortfall',
   statement_overdue: 'finance_statement_overdue',
+  unusual_transaction: 'finance_unusual_transaction',
 }
 
 /**
@@ -377,6 +383,15 @@ function isStatementKind(kind: FinanceAlertKind): boolean {
 }
 
 /**
+ * Whether an alert kind is the unusual-transaction alert.
+ * @param kind - The kind.
+ * @returns True for an unusual-transaction kind.
+ */
+function isUnusualKind(kind: FinanceAlertKind): boolean {
+  return (FINANCE_UNUSUAL_ALERT_KINDS as readonly FinanceAlertKind[]).includes(kind)
+}
+
+/**
  * The words of an alert row, from the figures it holds: a card alert's or a
  * budget alert's.
  * @param row - The alert.
@@ -386,6 +401,9 @@ function copyOf(row: FinanceAlert): CardAlertCopy {
   // The row's details are the facts the evaluation wrote for this kind.
   const facts = { ...row.details, kind: row.kind }
   if (isForecastKind(row.kind)) return forecastAlertCopy(facts as ForecastAlertFacts)
+  if (isUnusualKind(row.kind)) {
+    return unusualTransactionAlertCopy(facts as UnusualTransactionAlertFacts)
+  }
   if (isStatementKind(row.kind)) {
     return statementOverdueAlertCopy(facts as StatementOverdueAlertFacts)
   }
@@ -403,6 +421,7 @@ function copyOf(row: FinanceAlert): CardAlertCopy {
 function closingOf(kind: FinanceAlertKind, appName: string): string | undefined {
   if (isForecastKind(kind)) return `Open ${appName} to see the Planning page.`
   if (isStatementKind(kind)) return `Open ${appName} to upload statements.`
+  if (isUnusualKind(kind)) return `Open ${appName} to see your transactions.`
   if (isBudgetKind(kind)) return `Open ${appName} to see your budgets.`
   return undefined
 }

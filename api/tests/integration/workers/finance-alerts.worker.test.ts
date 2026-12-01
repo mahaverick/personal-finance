@@ -12,6 +12,7 @@ import * as budgetAlerts from '@/services/finance/budget-alert.service'
 import * as cardAlerts from '@/services/finance/card-alert.service'
 import * as forecastAlerts from '@/services/finance/forecast-alert.service'
 import * as overdueAlerts from '@/services/finance/statement-overdue-alert.service'
+import * as unusualAlerts from '@/services/finance/unusual-transaction-alert.service'
 import { logger } from '@/services/logger.service'
 import {
   addJob,
@@ -50,6 +51,9 @@ describe('finance-alerts.worker', () => {
     vi.spyOn(overdueAlerts, 'runStatementOverdueAlerts').mockRejectedValueOnce(
       new Error('overdue run down')
     )
+    vi.spyOn(unusualAlerts, 'runUnusualTransactionAlerts').mockRejectedValueOnce(
+      new Error('unusual run down')
+    )
     try {
       const job = await addJob(
         getFinanceAlertsQueue(),
@@ -69,6 +73,7 @@ describe('finance-alerts.worker', () => {
         'budget run down',
         'forecast run down',
         'overdue run down',
+        'unusual run down',
       ])
     } finally {
       vi.restoreAllMocks()

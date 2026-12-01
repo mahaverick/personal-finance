@@ -34,6 +34,7 @@ describe('NOTIFICATION_TYPES', () => {
       'finance_spend_target_reached',
       'finance_forecast_shortfall',
       'finance_statement_overdue',
+      'finance_unusual_transaction',
     ])
   })
 

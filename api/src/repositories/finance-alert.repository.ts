@@ -144,6 +144,21 @@ export type LatestStatementEnd = {
 }
 
 /**
+ * A recent debit that may be unusual.
+ */
+export type UnusualCandidate = {
+  id: string
+  accountId: string
+  accountName: string
+  /**
+   * `YYYY-MM-DD`.
+   */
+  postedOn: string
+  merchant: string
+  amountMinor: number
+}
+
+/**
  * Query access to `finance_alerts` and the alerts' reads.
  */
 export class FinanceAlertRepository {
@@ -292,6 +307,95 @@ export class FinanceAlertRepository {
       join tenants t on t.id = f.tenant_id and t.deleted_at is null
       where f.notified_at is null and f.kind = 'forecast_shortfall'`)
     return rows.map((row) => row.tenantId)
+  }
+
+  /**
+   * The households the unusual-transaction alert visits: every live one with
+   * a debit on a live account posted since a day, or an unusual-transaction
+   * alert still to send.
+   * @param since - The earliest day a line counts, `YYYY-MM-DD`.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns The tenant ids.
+   */
+  async listTenantIdsWithRecentDebits(since: string, executor: DbExecutor = db): Promise<string[]> {
+    const rows = await executor.execute<{ tenantId: string }>(sql`
+      select distinct c.tenant_id as "tenantId" from finance_transactions c
+      join finance_accounts a on a.id = c.account_id and a.deleted_at is null
+      join tenants t on t.id = c.tenant_id and t.deleted_at is null
+      where c.direction = 'debit' and c.posted_on >= ${since}::date
+      union
+      select f.tenant_id as "tenantId" from finance_alerts f
+      join tenants t on t.id = f.tenant_id and t.deleted_at is null
+      where f.notified_at is null and f.kind = 'unusual_transaction'`)
+    return rows.map((row) => row.tenantId)
+  }
+
+  /**
+   * The household's debits on live accounts posted since a day, of at least
+   * an amount, that carry none of the excluded flags.
+   * @param tenantId - The household.
+   * @param since - The earliest day a line counts, `YYYY-MM-DD`.
+   * @param minAmountMinor - The smallest amount in paise.
+   * @param excludedFlags - Flags that rule a line out.
+   * @param transactionIds - Only these lines; every line when omitted.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns The lines, oldest first.
+   */
+  async listUnusualCandidates(
+    tenantId: string,
+    since: string,
+    minAmountMinor: number,
+    excludedFlags: readonly string[],
+    transactionIds?: string[],
+    executor: DbExecutor = db
+  ): Promise<UnusualCandidate[]> {
+    if (transactionIds?.length === 0) return []
+    const onlyIds =
+      transactionIds === undefined
+        ? sql``
+        : sql`and c.id in (${sql.join(
+            transactionIds.map((id) => sql`${id}`),
+            sql`, `
+          )})`
+    const flags = sql.join(
+      excludedFlags.map((flag) => sql`${flag}`),
+      sql`, `
+    )
+    const rows = await executor.execute<UnusualCandidate>(sql`
+      select c.id, c.account_id as "accountId", a.name as "accountName",
+             to_char(c.posted_on, 'YYYY-MM-DD') as "postedOn", c.merchant,
+             c.amount_minor::float8 as "amountMinor"
+      from finance_transactions c
+      join finance_accounts a on a.id = c.account_id and a.deleted_at is null
+      where c.tenant_id = ${tenantId} and c.direction = 'debit'
+        and c.posted_on >= ${since}::date and c.amount_minor >= ${minAmountMinor}
+        and not (c.flags && array[${flags}]::text[])
+        ${onlyIds}
+      order by c.posted_on, c.id`)
+    return [...rows]
+  }
+
+  /**
+   * The merchant and day of every line of the household posted within a
+   * window, in either direction and on any account, for the new-merchant
+   * check.
+   * @param tenantId - The household.
+   * @param from - The first day, `YYYY-MM-DD`.
+   * @param to - The last day, `YYYY-MM-DD`.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns One row per merchant and day.
+   */
+  async listMerchantDays(
+    tenantId: string,
+    from: string,
+    to: string,
+    executor: DbExecutor = db
+  ): Promise<{ merchant: string; postedOn: string }[]> {
+    const rows = await executor.execute<{ merchant: string; postedOn: string }>(sql`
+      select distinct merchant, to_char(posted_on, 'YYYY-MM-DD') as "postedOn"
+      from finance_transactions
+      where tenant_id = ${tenantId} and posted_on >= ${from}::date and posted_on <= ${to}::date`)
+    return [...rows]
   }
 
   /**

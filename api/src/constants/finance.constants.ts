@@ -615,6 +615,36 @@ export const FINANCE_FORECAST_ALERT_KINDS = ['forecast_shortfall'] as const
 export const FINANCE_STATEMENT_ALERT_KINDS = ['statement_overdue'] as const
 
 /**
+ * The unusual-transaction alert: a debit that is larger than the household's
+ * large-payment setting, or goes to a merchant not seen in the past year.
+ */
+export const FINANCE_UNUSUAL_ALERT_KINDS = ['unusual_transaction'] as const
+
+/**
+ * Only debits posted within this many days of today can alert, so importing a
+ * year of statements raises no alert for old lines.
+ */
+export const UNUSUAL_TRANSACTION_RECENT_DAYS = 30
+
+/**
+ * A merchant is new when no line of the household names it in this many days
+ * before the line's date.
+ */
+export const UNUSUAL_NEW_MERCHANT_LOOKBACK_DAYS = 365
+
+/**
+ * A debit carrying any of these flags is never unusual: it is money moving
+ * between the household's own accounts, or a bank or card charge.
+ */
+export const UNUSUAL_EXCLUDED_FLAGS = [
+  'transfer',
+  'card_payment',
+  'refund',
+  'interest',
+  'fee',
+] as const satisfies readonly FinanceTransactionFlag[]
+
+/**
  * A credit card is overdue for a statement this many days after its latest
  * one ends: a 31-day cycle plus 7 days for the bill to arrive.
  */
@@ -668,6 +698,7 @@ export const FINANCE_ALERT_KINDS = [
   ...FINANCE_BUDGET_ALERT_KINDS,
   ...FINANCE_FORECAST_ALERT_KINDS,
   ...FINANCE_STATEMENT_ALERT_KINDS,
+  ...FINANCE_UNUSUAL_ALERT_KINDS,
 ] as const
 
 /**
@@ -689,6 +720,11 @@ export type FinanceForecastAlertKind = (typeof FINANCE_FORECAST_ALERT_KINDS)[num
  * One of `FINANCE_STATEMENT_ALERT_KINDS`.
  */
 export type FinanceStatementAlertKind = (typeof FINANCE_STATEMENT_ALERT_KINDS)[number]
+
+/**
+ * One of `FINANCE_UNUSUAL_ALERT_KINDS`.
+ */
+export type FinanceUnusualAlertKind = (typeof FINANCE_UNUSUAL_ALERT_KINDS)[number]
 
 /**
  * One of `FINANCE_ALERT_KINDS`.
