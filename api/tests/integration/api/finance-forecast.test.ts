@@ -17,7 +17,7 @@ import type { Tenant } from '@/database/models/tenant.model'
 import { FinanceExpectedItemRepository } from '@/repositories/finance-expected-item.repository'
 import { TenantRepository } from '@/repositories/tenant.repository'
 import { sql } from '@/services/database.service'
-import { getForecast, type Forecast } from '@/services/finance/forecast.service'
+import { getForecast, type Forecast, type IncomeStatus } from '@/services/finance/forecast.service'
 import { detectRecurring } from '@/services/finance/recurring-detection.service'
 import { isoDayInZone } from '@/utilities/date-text.utilities'
 import type { ExpectedItemSchedule } from '@/utilities/finance-schedule.utilities'
@@ -551,6 +551,105 @@ describe('GET /finance/forecast', () => {
       ['2027-04-30', 'card_bill_estimate', 3_000_000],
       ['2027-05-31', 'card_bill_estimate', 3_000_000],
     ])
+  })
+
+  it('income_status_values', async () => {
+    const h = await home()
+    const income = { amountMinor: 5_000_000, schedule: { kind: 'once', on: '2029-01-01' } as const }
+    const year = { ...income, startsOn: '2029-01-01', direction: 'inflow' as const }
+    /**
+     * The household's income status now.
+     * @returns The status.
+     */
+    const status = async (): Promise<IncomeStatus> => {
+      const forecast = await getForecast(h.tenant.id, TODAY, 90)
+      return forecast.incomeStatus
+    }
+
+    // No items, an outflow, a dismissed inflow: none confirmed.
+    expect(await status()).toBe('none_confirmed')
+    await addItem(h, {
+      name: 'Rent',
+      amountMinor: 100,
+      schedule: income.schedule,
+      startsOn: year.startsOn,
+    })
+    const dismissed = await addItem(h, { ...year, name: 'Old pay', status: 'dismissed' })
+    expect(await status()).toBe('none_confirmed')
+
+    // A suggestion alone: still none confirmed (no confirmed inflow anywhere).
+    const suggested = await addItem(h, { ...year, name: 'Pay', status: 'suggested' })
+    await sql`update finance_expected_items set created_at = ${`${TODAY}T10:00:00+05:30`}::timestamptz where id = ${suggested}`
+    expect(await status()).toBe('none_confirmed')
+
+    // A confirmed inflow plus a pending suggestion: pending.
+    const confirmed = await addItem(h, { ...year, name: 'Salary' })
+    expect(await status()).toBe('suggestions_pending')
+
+    // Confirmed only: ok.
+    await sql`update finance_expected_items set status = 'dismissed' where id = ${suggested}`
+    expect(await status()).toBe('ok')
+
+    // A confirmed inflow on a deleted item or a deleted account does not count.
+    await sql`update finance_expected_items set deleted_at = now() where id = ${confirmed}`
+    expect(await status()).toBe('none_confirmed')
+    const gone = await addAccount(h.tenant.id, 'savings', 'Old account')
+    await itemRepository.insert({
+      tenantId: h.tenant.id,
+      accountId: gone.id,
+      name: 'Gone pay',
+      direction: 'inflow',
+      amountMinor: 100,
+      schedule: income.schedule,
+      startsOn: year.startsOn,
+      endsOn: null,
+      categoryId: null,
+      matchMerchant: null,
+      source: 'user',
+      status: 'confirmed',
+      createdByUserId: null,
+    })
+    await sql`update finance_accounts set deleted_at = now() where id = ${gone.id}`
+    expect(await status()).toBe('none_confirmed')
+    expect(dismissed).toBeTruthy()
+
+    // The route carries it.
+    const body = data<Forecast>(await getRoute(h))
+    expect(body.incomeStatus).toBe('none_confirmed')
+  })
+
+  it('income_status_counts_only_recent_large_suggestions', async () => {
+    const h = await home()
+    const year = {
+      schedule: { kind: 'once', on: '2029-01-01' } as const,
+      startsOn: '2029-01-01',
+      direction: 'inflow' as const,
+    }
+    /**
+     * Suggest an inflow item made some days before today.
+     * @param amountMinor - Its amount.
+     * @param daysAgo - How many days before today it was suggested.
+     * @returns Its id.
+     */
+    const suggest = async (amountMinor: number, daysAgo: number): Promise<string> => {
+      const id = await addItem(h, { ...year, amountMinor, name: 'Pay', status: 'suggested' })
+      const made = `${addDays(TODAY, -daysAgo)}T10:00:00+05:30`
+      await sql`update finance_expected_items set created_at = ${made}::timestamptz where id = ${id}`
+      return id
+    }
+    await addItem(h, { ...year, amountMinor: 5_000_000, name: 'Salary' })
+
+    // Below ₹10,000, or suggested 31 days ago: the forecast's income is known.
+    const small = await suggest(999_999, 1)
+    const old = await suggest(1_000_000, 31)
+    const forecast = await getForecast(h.tenant.id, TODAY, 90)
+    expect(forecast.incomeStatus).toBe('ok')
+
+    // ₹10,000 suggested 30 days ago is still pending.
+    await suggest(1_000_000, 30)
+    const pending = await getForecast(h.tenant.id, TODAY, 90)
+    expect(pending.incomeStatus).toBe('suggestions_pending')
+    expect([small, old]).toHaveLength(2)
   })
 
   it('stale_and_unlinked', async () => {

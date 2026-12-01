@@ -34,6 +34,8 @@ export interface FinanceAccount {
   ownerMemberId: string | null
   /** For a credit card, the savings account its bill is paid from. */
   paysFromAccountId: string | null
+  /** Whether the household is reminded when its statements fall behind (savings accounts and cards). */
+  statementRemindersEnabled: boolean
   hasPassword: boolean
   createdAt: string
   updatedAt: string
@@ -126,9 +128,32 @@ export interface FinanceMerchantSpend {
   count: number
 }
 
-/** `GET /finance/settings`: whether merchants may be sent to the AI categoriser. */
+/** `GET /finance/settings`: whether merchants may be sent to the AI categoriser, and the household's alert thresholds (amounts in paise). */
 export interface FinanceSettings {
   aiCategorisationEnabled: boolean
+  /** A payment of at least this much raises an unusual-payment alert. */
+  largeTransactionMinor: number
+  /** A payment of at least this much to a merchant not seen in a year raises a notice. */
+  newMerchantMinor: number
+  /** Days after a statement ends before a non-card account counts as overdue (20 to 120). */
+  statementOverdueDays: number
+  updatedAt: string
+}
+
+/** What `PATCH /finance/settings` takes: only the fields that changed. */
+export type FinanceSettingsChanges = Partial<
+  Pick<FinanceSettings, 'largeTransactionMinor' | 'newMerchantMinor' | 'statementOverdueDays'>
+>
+
+/** One account whose newest statement is older than it should be (`GET /finance/statements/overdue`). */
+export interface OverdueAccount {
+  accountId: string
+  name: string
+  kind: string
+  /** The day the newest statement ends, `YYYY-MM-DD`. */
+  latestPeriodEnd: string
+  /** The first day it counted as overdue. */
+  dueSince: string
 }
 
 /** `GET /finance/summary`: totals and breakdowns over a range, every amount in paise. */
@@ -429,6 +454,8 @@ export interface UnlinkedCard {
 /** `GET /finance/forecast`. */
 export interface Forecast {
   today: string
+  /** Whether the forecast has income to work from: `suggestions_pending` and `none_confirmed` mean it does not yet. */
+  incomeStatus: 'ok' | 'suggestions_pending' | 'none_confirmed'
   accounts: AccountForecast[]
   unlinkedCards: UnlinkedCard[]
   /** Savings accounts with no balance yet; they have no forecast. */

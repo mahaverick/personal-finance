@@ -145,8 +145,13 @@ import { build } from 'vite'
  * page, its chart (recharts), sheet, forms and queries
  * (`_slug.finance.planning-*.js`) stay in the lazy import map; no page, chart,
  * form or query module joined the first visit.
+ * 2026-12-01: 609,700 -> 609,900 (measured 609,710). Stage 4c alerts: the
+ * notification link's third target (Transactions), the stream's statement
+ * notification types now naming the overdue notice, and the `overdue` key. The
+ * alert settings card, its form, schema and queries stay in the lazy accounts
+ * and overview chunks; no page, form or query module joined the first visit.
  */
-const ENTRY_BUDGET_BYTES = 609_700
+const ENTRY_BUDGET_BYTES = 609_900
 
 /**
  * A module inside one of the devtools packages, by its node_modules path. Module

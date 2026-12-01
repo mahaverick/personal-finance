@@ -101,7 +101,9 @@ describe('NotificationPreferenceRepository', () => {
           type !== 'finance_budget_exceeded' &&
           type !== 'finance_spend_target_behind' &&
           type !== 'finance_spend_target_reached' &&
-          type !== 'finance_forecast_shortfall'
+          type !== 'finance_forecast_shortfall' &&
+          type !== 'finance_statement_overdue' &&
+          type !== 'finance_unusual_transaction'
       )
     )('refuses emailEnabled false for %s with a 400 and writes nothing', async (type) => {
       const userId = await createUser()

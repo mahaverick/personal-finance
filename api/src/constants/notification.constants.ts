@@ -32,7 +32,11 @@
  * budget reaches its warning percentage or its amount in a month, a spend
  * target falls behind pace, or it is reached; the warning and the reached
  * notice are in-app only. The forecast type goes to every member when an
- * account's forecast goes below zero within 30 days. Every type
+ * account's forecast goes below zero within 30 days. The statement type goes
+ * to every member when an account's latest statement is older than the rule
+ * allows. The unusual-transaction type goes to every member when a recent
+ * debit is larger than the household's setting (by email too) or goes to a new
+ * merchant (in-app only). Every type
  * starts with both channels on: a user's preference row only turns one off.
  */
 export const NOTIFICATION_TYPES = [
@@ -57,6 +61,8 @@ export const NOTIFICATION_TYPES = [
   'finance_spend_target_behind',
   'finance_spend_target_reached',
   'finance_forecast_shortfall',
+  'finance_statement_overdue',
+  'finance_unusual_transaction',
 ] as const
 
 /**

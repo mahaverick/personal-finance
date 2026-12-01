@@ -60,6 +60,7 @@ export const FINANCE_ACCOUNTS: FinanceAccount[] = [
     numberMask: '1234',
     ownerMemberId: MEMBER_ADA_ID,
     paysFromAccountId: null,
+    statementRemindersEnabled: true,
     hasPassword: true,
     createdAt: CREATED,
     updatedAt: CREATED,
@@ -73,6 +74,7 @@ export const FINANCE_ACCOUNTS: FinanceAccount[] = [
     numberMask: '9876',
     ownerMemberId: null,
     paysFromAccountId: ACCOUNT_SAVINGS_ID,
+    statementRemindersEnabled: true,
     hasPassword: false,
     createdAt: CREATED,
     updatedAt: CREATED,
@@ -419,6 +421,7 @@ export function salaryForecast(everydayDailyMinor = 200000): Forecast['accounts'
 /** `GET /finance/forecast`: one account with a bill it cannot cover, one card with no paying account. */
 export const FINANCE_FORECAST: Forecast = {
   today: '2026-11-30',
+  incomeStatus: 'ok',
   accounts: [salaryForecast()],
   unlinkedCards: [
     {

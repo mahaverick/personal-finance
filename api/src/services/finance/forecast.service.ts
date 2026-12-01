@@ -36,11 +36,14 @@
  * reason. Days are Asia/Kolkata calendar days.
  */
 import {
+  FINANCE_ALERT_TIME_ZONE,
   FORECAST_CARD_BILL_HISTORY,
   FORECAST_DAYS_PER_MONTH,
   FORECAST_EVERYDAY_MONTHS,
   FORECAST_MATCH_AMOUNT_PCT,
   FORECAST_MATCH_DAYS,
+  INCOME_SUGGESTION_MIN_MINOR,
+  INCOME_SUGGESTION_RECENT_DAYS,
   type ExpectedItemDirection,
 } from '@/constants/finance.constants'
 import type { FinanceAccount } from '@/database/models/finance-account.model'
@@ -65,6 +68,7 @@ import {
   paidTowards,
   paymentsTowards,
 } from '@/services/finance/card-bill.service'
+import { isoDayInZone } from '@/utilities/date-text.utilities'
 import { addDays, occurrences, type ScheduledItem } from '@/utilities/finance-schedule.utilities'
 import { normaliseMerchant } from '@/utilities/finance-transaction.utilities'
 
@@ -155,6 +159,13 @@ export interface ProjectionInput {
  */
 export interface Forecast {
   today: string
+  /**
+   * Whether the forecast has income: `none_confirmed` when no live savings
+   * account has a confirmed inflow item, else `suggestions_pending` when one
+   * has a suggested inflow item of at least ₹10,000 suggested within the last
+   * 30 days, else `ok`.
+   */
+  incomeStatus: IncomeStatus
   accounts: (AccountForecast & {
     accountId: string
     name: string
@@ -261,9 +272,18 @@ function isItemLine(item: ExpectedItemRow, line: ForecastLine): boolean {
   if (item.matchMerchant !== null) {
     return normaliseMerchant(line.merchant) === normaliseMerchant(item.matchMerchant)
   }
+  return isItemAmount(item, line.amountMinor)
+}
+
+/**
+ * Whether an amount is within 10% of an item's.
+ * @param item - The item.
+ * @param amountMinor - The amount, in paise.
+ * @returns True when near enough to be the item's.
+ */
+export function isItemAmount(item: { amountMinor: number }, amountMinor: number): boolean {
   return (
-    Math.abs(line.amountMinor - item.amountMinor) * 100 <=
-    item.amountMinor * FORECAST_MATCH_AMOUNT_PCT
+    Math.abs(amountMinor - item.amountMinor) * 100 <= item.amountMinor * FORECAST_MATCH_AMOUNT_PCT
   )
 }
 
@@ -274,7 +294,7 @@ function isItemLine(item: ExpectedItemRow, line: ForecastLine): boolean {
  * @param before - A day the schedule must reach back to.
  * @returns The schedule and its bounds.
  */
-function reachingBack(item: ExpectedItemRow, before: string): ScheduledItem {
+function reachingBack(item: ScheduledItem, before: string): ScheduledItem {
   const { schedule } = item
   if (schedule.kind === 'once' || item.startsOn <= before) return item
   if (schedule.kind !== 'every_n_months') return { ...item, startsOn: before }
@@ -298,12 +318,20 @@ function isAnyItemLine(items: ExpectedItemRow[], line: ForecastLine): boolean {
   return items.some((item) => {
     if (!isItemLine(item, line)) return false
     if (item.matchMerchant !== null) return true
-    const from = addDays(line.postedOn, -FORECAST_MATCH_DAYS)
-    return (
-      occurrences(reachingBack(item, from), from, addDays(line.postedOn, FORECAST_MATCH_DAYS))
-        .length > 0
-    )
+    return isNearOccurrence(item, line.postedOn)
   })
+}
+
+/**
+ * Whether a day is within 5 days of a day an item falls on, whether or not
+ * the item had started then.
+ * @param item - The item.
+ * @param on - The day, `YYYY-MM-DD`.
+ * @returns True when an occurrence is near.
+ */
+export function isNearOccurrence(item: ScheduledItem, on: string): boolean {
+  const from = addDays(on, -FORECAST_MATCH_DAYS)
+  return occurrences(reachingBack(item, from), from, addDays(on, FORECAST_MATCH_DAYS)).length > 0
 }
 
 /**
@@ -501,6 +529,76 @@ function byName(a: FinanceAccount, b: FinanceAccount): number {
 }
 
 /**
+ * Whether the household's forecast has its income in it.
+ */
+export type IncomeStatus = 'ok' | 'suggestions_pending' | 'none_confirmed'
+
+/**
+ * What the household's inflow items say about its income.
+ */
+export interface IncomeState {
+  status: IncomeStatus
+  /**
+   * The live savings accounts with a pending suggested inflow item: at least
+   * ₹10,000 and suggested within the last 30 days.
+   */
+  suggestedAccountIds: Set<string>
+}
+
+/**
+ * The household's income state from its live accounts and its confirmed and
+ * suggested items (items on deleted accounts or deleted items are never
+ * listed, and only savings accounts count). A suggestion counts as pending
+ * only when it is at least ₹10,000 and was suggested (Asia/Kolkata day)
+ * within 30 days of today; a smaller or older one is left to the reader.
+ * @param accounts - The live accounts.
+ * @param items - The live confirmed and suggested items.
+ * @param today - Today, `YYYY-MM-DD` in Asia/Kolkata.
+ * @returns The status and the savings accounts with a pending suggested inflow.
+ */
+function incomeStateOf(
+  accounts: FinanceAccount[],
+  items: ExpectedItemRow[],
+  today: string
+): IncomeState {
+  const savingsIds = new Set(
+    accounts.filter((account) => account.kind === 'savings').map((account) => account.id)
+  )
+  const inflows = items.filter(
+    (item) => item.direction === 'inflow' && savingsIds.has(item.accountId)
+  )
+  const recentFrom = addDays(today, -INCOME_SUGGESTION_RECENT_DAYS)
+  const suggestedAccountIds = new Set(
+    inflows
+      .filter(
+        (item) =>
+          item.status === 'suggested' &&
+          item.amountMinor >= INCOME_SUGGESTION_MIN_MINOR &&
+          isoDayInZone(item.createdAt, FINANCE_ALERT_TIME_ZONE) >= recentFrom
+      )
+      .map((item) => item.accountId)
+  )
+  let status: IncomeStatus = 'ok'
+  if (!inflows.some((item) => item.status === 'confirmed')) status = 'none_confirmed'
+  else if (suggestedAccountIds.size > 0) status = 'suggestions_pending'
+  return { status, suggestedAccountIds }
+}
+
+/**
+ * The household's income state on a day.
+ * @param tenantId - The household.
+ * @param today - Today, `YYYY-MM-DD` in Asia/Kolkata.
+ * @returns The status and the accounts with a pending suggested inflow.
+ */
+export async function getIncomeState(tenantId: string, today: string): Promise<IncomeState> {
+  const [accounts, items] = await Promise.all([
+    accountRepository.listLive(tenantId),
+    itemRepository.listLive(tenantId, ['confirmed', 'suggested']),
+  ])
+  return incomeStateOf(accounts, items, today)
+}
+
+/**
  * The household's forecast through today plus some days.
  * @param tenantId - The household.
  * @param today - Today, `YYYY-MM-DD` in Asia/Kolkata.
@@ -514,11 +612,13 @@ export async function getForecast(
   days: number
 ): Promise<Forecast> {
   const endOn = addDays(today, days)
-  const [accounts, statements, items] = await Promise.all([
+  const [accounts, statements, allItems] = await Promise.all([
     accountRepository.listLive(tenantId),
     alertRepository.listCardStatements(tenantId),
-    itemRepository.listLive(tenantId, ['confirmed']),
+    itemRepository.listLive(tenantId, ['confirmed', 'suggested']),
   ])
+  const income = incomeStateOf(accounts, allItems, today)
+  const items = allItems.filter((item) => item.status === 'confirmed')
   const kindOf = new Map(accounts.map((account) => [account.id, account.kind]))
   const unlinkedCards = accounts
     .filter((account) => account.kind === 'credit_card')
@@ -535,7 +635,13 @@ export async function getForecast(
       return reason === null ? [] : [{ accountId: card.id, name: card.name, reason }]
     })
 
-  const forecast: Forecast = { today, accounts: [], unlinkedCards, stale: [] }
+  const forecast: Forecast = {
+    today,
+    incomeStatus: income.status,
+    accounts: [],
+    unlinkedCards,
+    stale: [],
+  }
   for (const account of accounts.filter((row) => row.kind === 'savings').toSorted(byName)) {
     const balance = await alertRepository.latestBalance(tenantId, account.id)
     if (balance === undefined) {

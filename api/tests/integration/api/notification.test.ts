@@ -684,7 +684,9 @@ describe('/api/v1/notifications', () => {
           type !== 'finance_budget_exceeded' &&
           type !== 'finance_spend_target_behind' &&
           type !== 'finance_spend_target_reached' &&
-          type !== 'finance_forecast_shortfall'
+          type !== 'finance_forecast_shortfall' &&
+          type !== 'finance_statement_overdue' &&
+          type !== 'finance_unusual_transaction'
       )
     )(
       'rejects emailEnabled false for %s with a field-scoped message and stores nothing',

@@ -17,6 +17,7 @@ import { financeBudgetController } from '@/controllers/finance-budget.controller
 import { financeExpectedItemController } from '@/controllers/finance-expected-item.controller'
 import { financeForecastController } from '@/controllers/finance-forecast.controller'
 import { financeHoldingsController } from '@/controllers/finance-holdings.controller'
+import { financeSettingsController } from '@/controllers/finance-settings.controller'
 import { financeSpendTargetController } from '@/controllers/finance-spend-target.controller'
 import { financeStatementController } from '@/controllers/finance-statement.controller'
 import { financeSummaryController } from '@/controllers/finance-summary.controller'
@@ -80,6 +81,8 @@ export function createFinanceRouter(): Router {
     financeStatementController.upload
   )
   router.get('/statements', financeStatementController.list)
+  // Before `/statements/:id`, which would read "overdue" as an id.
+  router.get('/statements/overdue', financeSettingsController.overdue)
   router.get('/statements/:id', financeStatementController.get)
   router.post(
     '/statements/:id/retry',
@@ -151,7 +154,8 @@ export function createFinanceRouter(): Router {
     writeLimiter,
     financeExpectedItemController.remove
   )
-  router.get('/settings', financeTransactionController.settings)
+  router.get('/settings', financeSettingsController.get)
+  router.patch('/settings', requireJsonContentType, writeLimiter, financeSettingsController.update)
 
   router.get('/transactions', financeTransactionController.list)
   router.patch(

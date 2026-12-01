@@ -1,7 +1,10 @@
 /**
  * @file The pass that follows a change to a household's transactions: match
  * transfers first, so their flags are set, then categorise, so a transfer
- * reads as one, and then suggest recurring items, then evaluate the budget and spend-target alerts and the forecast shortfall alert. Each step logs its own failure and never throws.
+ * reads as one, then suggest recurring items, then evaluate the budget and
+ * spend-target alerts and the forecast shortfall alert. Each step logs its
+ * own failure and never throws. Unusual transactions are judged by the daily
+ * run only, days after import, so a transfer has time to pair first.
  */
 import { evaluateBudgetAlertsQuietly } from '@/services/finance/budget-alert.service'
 import { categoriseTransactionsQuietly } from '@/services/finance/categorisation.service'

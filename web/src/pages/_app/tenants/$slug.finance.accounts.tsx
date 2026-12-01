@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { CreateAccountForm, EditAccountForm } from '@/components/features/finance/account-form'
 import { AccountPasswordForm } from '@/components/features/finance/account-password-form'
 import { AiDisclosureCard } from '@/components/features/finance/ai-disclosure-card'
+import { AlertSettingsCard } from '@/components/features/finance/alert-settings-card'
 import {
   MemberNamesForm,
   MemberNamesReadOnly,
@@ -113,6 +114,10 @@ function AccountRow({
             Pays bills from {paysFrom.name} ••••{paysFrom.numberMask}
           </ItemDescription>
         )}
+        {!account.statementRemindersEnabled &&
+          (account.kind === 'savings' || account.kind === 'credit_card') && (
+            <ItemDescription className="line-clamp-none">Statement reminders off</ItemDescription>
+          )}
       </ItemContent>
       {canWrite && (
         <ItemActions>
@@ -231,6 +236,7 @@ function AccountsPage() {
           </QueryState>
         </CardContent>
       </Card>
+      <AlertSettingsCard slug={slug} canWrite={canWrite} />
       <AiDisclosureCard slug={slug} />
       <Card>
         <CardHeader>

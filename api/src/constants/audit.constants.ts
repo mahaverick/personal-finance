@@ -68,6 +68,7 @@ export const AUDIT_TARGET_TYPES = [
   'finance_budget',
   'finance_spend_target',
   'finance_expected_item',
+  'finance_settings',
 ] as const
 
 /**
@@ -457,6 +458,11 @@ export const AUDIT_ACTIONS = {
   'finance.expected_item_deleted': {
     target: 'finance_expected_item',
     metadata: z.strictObject({}),
+  },
+  // An editor changed the household's alert thresholds; the field names only, never the values.
+  'finance.settings_updated': {
+    target: 'finance_settings',
+    metadata: z.strictObject({ changed: changedFields }),
   },
   // Staff edited a plan's name, description or entitlements; `affected` counts the tenants on it by stored state.
   'plan.updated': {

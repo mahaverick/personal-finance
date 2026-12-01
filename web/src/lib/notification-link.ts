@@ -11,15 +11,19 @@ const BILLING_TYPES: ReadonlySet<string> = new Set([
 
 /** A router link target for a notification; `to` is a route the router knows, so a rename fails the type check. */
 export interface NotificationLink {
-  to: '/settings/workspace/$slug/billing' | '/settings/workspace/$slug/members'
+  to:
+    | '/settings/workspace/$slug/billing'
+    | '/settings/workspace/$slug/members'
+    | '/tenants/$slug/finance/transactions'
   params: { slug: string }
-  label: 'Open Billing' | 'Open Members'
+  label: 'Open Billing' | 'Open Members' | 'Open Transactions'
 }
 
 /**
  * Where a notification leads: a router link target, or null for a notification
- * with no destination. Billing notices open Billing and `workspace_full` opens
- * Members, both for the workspace in `metadata.slug`. A missing, non-string,
+ * with no destination. Billing notices open Billing, `workspace_full` opens
+ * Members and `finance_unusual_transaction` opens the household's Transactions,
+ * all for the workspace in `metadata.slug`. A missing, non-string,
  * empty or `_`-prefixed slug (a reserved platform one) gives no link. The label
  * is static; the slug is never shown.
  * @param notification - The notification to link from.
@@ -32,6 +36,13 @@ export function notificationLink(notification: Notification): NotificationLink |
   }
   if (notification.type === 'workspace_full') {
     return { to: '/settings/workspace/$slug/members', params: { slug }, label: 'Open Members' }
+  }
+  if (notification.type === 'finance_unusual_transaction') {
+    return {
+      to: '/tenants/$slug/finance/transactions',
+      params: { slug },
+      label: 'Open Transactions',
+    }
   }
   return null
 }

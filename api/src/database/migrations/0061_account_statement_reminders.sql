@@ -1,0 +1,1 @@
+ALTER TABLE "finance_accounts" ADD COLUMN "statement_reminders_enabled" boolean DEFAULT true NOT NULL;

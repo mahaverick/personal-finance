@@ -609,6 +609,98 @@ export const FINANCE_BUDGET_ALERT_KINDS = [
 export const FINANCE_FORECAST_ALERT_KINDS = ['forecast_shortfall'] as const
 
 /**
+ * The statement-overdue alert: an account's latest imported statement is
+ * older than the rule allows.
+ */
+export const FINANCE_STATEMENT_ALERT_KINDS = ['statement_overdue'] as const
+
+/**
+ * The unusual-transaction alert: a debit that is larger than the household's
+ * large-payment setting, or goes to a merchant not seen in the past year.
+ */
+export const FINANCE_UNUSUAL_ALERT_KINDS = ['unusual_transaction'] as const
+
+/**
+ * Only debits posted within this many days of today can alert, so importing a
+ * year of statements raises no alert for old lines.
+ */
+export const UNUSUAL_TRANSACTION_RECENT_DAYS = 60
+
+/**
+ * A line is judged once it has been in the household this many days (by its
+ * Asia/Kolkata import day), so an own-account transfer has time to pair with
+ * the other account's statement before it can look unusual.
+ */
+export const UNUSUAL_IMPORT_MIN_AGE_DAYS = 3
+
+/**
+ * A line imported more than this many days ago is never judged, so a
+ * threshold lowered later does not alert on old lines.
+ */
+export const UNUSUAL_IMPORT_MAX_AGE_DAYS = 10
+
+/**
+ * A merchant is new when no line of the household names it in this many days
+ * before the line's date.
+ */
+export const UNUSUAL_NEW_MERCHANT_LOOKBACK_DAYS = 365
+
+/**
+ * A merchant counts as new only once the line's account has history reaching
+ * back this many days before the line; an account that has just begun
+ * importing has no history to call a merchant new against.
+ */
+export const UNUSUAL_NEW_MERCHANT_MIN_HISTORY_DAYS = 90
+
+/**
+ * A debit carrying any of these flags is never unusual: it is money moving
+ * between the household's own accounts, or a bank or card charge.
+ */
+export const UNUSUAL_EXCLUDED_FLAGS = [
+  'transfer',
+  'card_payment',
+  'refund',
+  'interest',
+  'fee',
+] as const satisfies readonly FinanceTransactionFlag[]
+
+/**
+ * A credit card is overdue for a statement this many days after its latest
+ * one ends: a 31-day cycle plus 7 days for the bill to arrive.
+ */
+export const CARD_STATEMENT_OVERDUE_DAYS = 38
+
+/**
+ * The household's alert thresholds before anyone edits them (paise, days).
+ */
+export const FINANCE_SETTINGS_DEFAULTS = {
+  largeTransactionMinor: 5_000_000,
+  newMerchantMinor: 1_000_000,
+  statementOverdueDays: 40,
+} as const
+
+/**
+ * The fewest days `statementOverdueDays` may hold.
+ */
+export const STATEMENT_OVERDUE_DAYS_MIN = 20
+
+/**
+ * The most days `statementOverdueDays` may hold.
+ */
+export const STATEMENT_OVERDUE_DAYS_MAX = 120
+
+/**
+ * The 400 message for a new-merchant threshold above the large one.
+ */
+export const SETTINGS_THRESHOLD_ORDER_MESSAGE =
+  'newMerchantMinor must not be more than largeTransactionMinor.'
+
+/**
+ * The success message for saved alert settings.
+ */
+export const SETTINGS_SAVED_MESSAGE = 'Alert settings saved.'
+
+/**
  * How many days past today the shortfall alert looks.
  */
 export const FORECAST_ALERT_DAYS = 30
@@ -619,12 +711,26 @@ export const FORECAST_ALERT_DAYS = 30
 export const FORECAST_ALERT_MAX_BALANCE_AGE_DAYS = 60
 
 /**
+ * A suggested inflow item holds back the shortfall alert (and reads as
+ * income still pending) only when it is at least this many paise (₹10,000)...
+ */
+export const INCOME_SUGGESTION_MIN_MINOR = 1_000_000
+
+/**
+ * ...and was suggested within this many days of today, so a small or
+ * long-ignored suggestion never mutes the alert for good.
+ */
+export const INCOME_SUGGESTION_RECENT_DAYS = 30
+
+/**
  * Every alert kind a `finance_alerts` row may carry.
  */
 export const FINANCE_ALERT_KINDS = [
   ...FINANCE_CARD_ALERT_KINDS,
   ...FINANCE_BUDGET_ALERT_KINDS,
   ...FINANCE_FORECAST_ALERT_KINDS,
+  ...FINANCE_STATEMENT_ALERT_KINDS,
+  ...FINANCE_UNUSUAL_ALERT_KINDS,
 ] as const
 
 /**
@@ -641,6 +747,16 @@ export type FinanceBudgetAlertKind = (typeof FINANCE_BUDGET_ALERT_KINDS)[number]
  * One of `FINANCE_FORECAST_ALERT_KINDS`.
  */
 export type FinanceForecastAlertKind = (typeof FINANCE_FORECAST_ALERT_KINDS)[number]
+
+/**
+ * One of `FINANCE_STATEMENT_ALERT_KINDS`.
+ */
+export type FinanceStatementAlertKind = (typeof FINANCE_STATEMENT_ALERT_KINDS)[number]
+
+/**
+ * One of `FINANCE_UNUSUAL_ALERT_KINDS`.
+ */
+export type FinanceUnusualAlertKind = (typeof FINANCE_UNUSUAL_ALERT_KINDS)[number]
 
 /**
  * One of `FINANCE_ALERT_KINDS`.

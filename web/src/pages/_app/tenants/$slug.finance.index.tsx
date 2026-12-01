@@ -17,6 +17,7 @@ import { useNow } from '@/hooks/use-now'
 import { useWorkspacePageTitle } from '@/hooks/use-workspace-page-title'
 import { periodRange } from '@/lib/finance-period'
 import { useFinanceAccounts } from '@/queries/finance-accounts.queries'
+import { overdueStatementsOptions } from '@/queries/finance-settings.queries'
 import { statementsListOptions } from '@/queries/finance-statements.queries'
 import { useFinanceSummary } from '@/queries/finance-summary.queries'
 import { financePeriodSearchSchema } from '@/schemas/finance.schemas'
@@ -42,7 +43,7 @@ function isEmptySummary(summary: FinanceSummary): boolean {
 /**
  * The overview: a period picker (this month until the reader picks), the four
  * figures, the charts, who spent what, the top merchants, and a banner for
- * statements that wait on the household. The period lives in the URL as
+ * statements that wait on the household or are overdue. The period lives in the URL as
  * `from` and `to`, so a view can be linked and survives a reload.
  */
 function OverviewPage() {
@@ -59,6 +60,7 @@ function OverviewPage() {
   const summary = useFinanceSummary(slug, range.from, range.to)
   const accounts = useFinanceAccounts(slug)
   const attention = useQuery(statementsListOptions(slug, ATTENTION_REQUEST))
+  const overdue = useQuery(overdueStatementsOptions(slug))
 
   return (
     <div className="grid gap-6">
@@ -77,6 +79,7 @@ function OverviewPage() {
         slug={slug}
         statements={attention.data?.items ?? []}
         accounts={accounts.data ?? []}
+        overdue={overdue.data ?? []}
       />
       <QueryState query={summary} name="The overview" skeleton={<CardRowsSkeleton rows={4} />}>
         {(data) => (

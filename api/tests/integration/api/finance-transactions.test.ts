@@ -703,7 +703,9 @@ describe('GET /finance/settings', () => {
     const response = await read(h.tenant, h.token, '/settings')
 
     expect(response.status).toBe(200)
-    expect((response.body as Envelope<unknown>).data).toEqual({ aiCategorisationEnabled: false })
+    expect((response.body as Envelope<unknown>).data).toMatchObject({
+      aiCategorisationEnabled: false,
+    })
   })
 })
 

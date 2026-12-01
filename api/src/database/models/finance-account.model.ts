@@ -6,6 +6,7 @@
  */
 import { sql, type InferInsertModel, type InferSelectModel } from 'drizzle-orm'
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -67,6 +68,11 @@ export const financeAccountModel = pgTable(
      * The statement PDF password, sealed by `encryptString`; null when none is saved.
      */
     passwordSealed: text('password_sealed'),
+    /**
+     * Whether the statement-overdue alert may remind the household about this
+     * account (savings accounts and cards only); on by default.
+     */
+    statementRemindersEnabled: boolean('statement_reminders_enabled').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),

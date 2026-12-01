@@ -38,6 +38,8 @@ import {
   type FinanceAccountKind,
   type FinanceInstitution,
   type FinanceStatementFormat,
+  STATEMENT_OVERDUE_DAYS_MAX,
+  STATEMENT_OVERDUE_DAYS_MIN,
 } from '@/constants/finance.constants'
 import { booleanFilter, listFilter, listParamsSchema } from '@/validators/list.validators'
 import { safeText, unsafeTextMessage } from '@/validators/safe-text.validators'
@@ -156,6 +158,7 @@ export const updateFinanceAccountSchema = z.strictObject({
   name: nameField('Name').optional(),
   ownerMemberId: id.nullable().optional(),
   paysFromAccountId: id.nullable().optional(),
+  statementRemindersEnabled: z.boolean().optional(),
 })
 
 /**
@@ -647,3 +650,47 @@ export const forecastQuerySchema = z.strictObject({
     .max(FORECAST_DAYS.max, `days must be at most ${FORECAST_DAYS.max}.`)
     .default(FORECAST_DAYS.default),
 })
+
+/**
+ * An alert threshold in paise.
+ * @param label - The field's name in its messages.
+ * @returns The field schema.
+ */
+function thresholdField(label: string) {
+  return z
+    .number(`${label} must be a number.`)
+    .int(`${label} must be a whole number of paise.`)
+    .positive(`${label} must be more than zero.`)
+    .max(Number.MAX_SAFE_INTEGER, `${label} is too large.`)
+}
+
+/**
+ * `PATCH /finance/settings` body: any of the three thresholds. That the
+ * new-merchant amount is not above the large one is judged on the stored
+ * values too, so the service checks it.
+ */
+export const updateFinanceSettingsSchema = z
+  .strictObject({
+    largeTransactionMinor: thresholdField('largeTransactionMinor').optional(),
+    newMerchantMinor: thresholdField('newMerchantMinor').optional(),
+    statementOverdueDays: z
+      .number('statementOverdueDays must be a number.')
+      .int('statementOverdueDays must be a whole number.')
+      .min(
+        STATEMENT_OVERDUE_DAYS_MIN,
+        `statementOverdueDays must be at least ${String(STATEMENT_OVERDUE_DAYS_MIN)}.`
+      )
+      .max(
+        STATEMENT_OVERDUE_DAYS_MAX,
+        `statementOverdueDays must be at most ${String(STATEMENT_OVERDUE_DAYS_MAX)}.`
+      )
+      .optional(),
+  })
+  .refine((body) => Object.values(body).some((value) => value !== undefined), {
+    message: 'Send at least one setting.',
+  })
+
+/**
+ * The validated settings update.
+ */
+export type UpdateFinanceSettingsInput = z.output<typeof updateFinanceSettingsSchema>
