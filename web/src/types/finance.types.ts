@@ -34,6 +34,8 @@ export interface FinanceAccount {
   ownerMemberId: string | null
   /** For a credit card, the savings account its bill is paid from. */
   paysFromAccountId: string | null
+  /** Whether the household is reminded when its statements fall behind (savings accounts and cards). */
+  statementRemindersEnabled: boolean
   hasPassword: boolean
   createdAt: string
   updatedAt: string

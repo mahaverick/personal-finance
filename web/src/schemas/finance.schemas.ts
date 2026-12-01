@@ -68,7 +68,10 @@ export const createFinanceAccountSchema = z.object({
 })
 
 /** The edit form: what `PATCH /finance/accounts/:id` takes. The institution, kind and number identify the account, so they stay. */
-export const updateFinanceAccountSchema = z.object(accountShape)
+export const updateFinanceAccountSchema = z.object({
+  ...accountShape,
+  statementRemindersEnabled: z.boolean(),
+})
 
 /**
  * The statement password. Not trimmed or filtered: a password is whatever the

@@ -6,6 +6,24 @@ import { formatDay } from '@/lib/finance-holdings'
 import type { FinanceAccount, FinanceStatement, OverdueAccount } from '@/types/finance.types'
 
 /**
+ * The banner's title: how many statements need attention and how many
+ * accounts are overdue, each part only when it has any, such as
+ * "2 statements need attention, 1 account is overdue".
+ */
+function bannerTitle(statements: number, overdue: number): string {
+  const parts: string[] = []
+  if (statements > 0) {
+    parts.push(
+      statements === 1 ? '1 statement needs attention' : `${statements} statements need attention`
+    )
+  }
+  if (overdue > 0) {
+    parts.push(overdue === 1 ? '1 account is overdue' : `${overdue} accounts are overdue`)
+  }
+  return parts.join(', ')
+}
+
+/**
  * A warning above the overview when a statement waits on the household: it
  * needs a look (`needs_review`) or its password (`password_needed`), or an
  * account's newest statement is overdue. Each line names the account and the
@@ -26,15 +44,7 @@ export function StatementsBanner({
   return (
     <Alert variant="warning" role="status" aria-label="Statements need attention">
       <IconAlertTriangle aria-hidden="true" />
-      <AlertTitle>
-        {statements.length === 0
-          ? overdue.length === 1
-            ? 'One statement is overdue'
-            : `${overdue.length} statements are overdue`
-          : statements.length === 1
-            ? 'One statement needs attention'
-            : `${statements.length} statements need attention`}
-      </AlertTitle>
+      <AlertTitle>{bannerTitle(statements.length, overdue.length)}</AlertTitle>
       <AlertDescription>
         <ul className="list-disc pl-4">
           {statements.map((statement) => {

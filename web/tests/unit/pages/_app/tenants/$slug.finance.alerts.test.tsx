@@ -10,12 +10,15 @@ import { queryClient, ROUTER_DEFAULTS } from '@/router'
 import { routeTree } from '@/routeTree.gen'
 import { useAuthStore } from '@/states/auth.store'
 import {
+  ACCOUNT_CARD_ID,
+  ACCOUNT_SAVINGS_ID,
   FINANCE_ACCOUNTS,
   FINANCE_CATEGORIES,
   FINANCE_EXPECTED_ITEMS,
   FINANCE_FORECAST,
   FINANCE_MEMBERS,
   FINANCE_SUMMARY,
+  testStatement,
 } from '@/tests/fixtures/finance'
 import { TENANT_ID } from '@/tests/fixtures/ids'
 import { listPage } from '@/tests/fixtures/list-page'
@@ -140,6 +143,47 @@ describe('the overdue statements banner', () => {
     expect(within(banner).getByRole('link', { name: 'Open statements' })).toBeVisible()
   })
 
+  it('banner_title_counts_statements_and_overdue_accounts', async () => {
+    mockHousehold({ overdue: OVERDUE })
+    server.use(
+      http.get(`${FINANCE}/statements`, () =>
+        ok(
+          listPage([
+            testStatement('82000000-0000-4000-8000-000000000001', { status: 'needs_review' }),
+            testStatement('82000000-0000-4000-8000-000000000002', { status: 'password_needed' }),
+          ]),
+          'Statements.'
+        )
+      )
+    )
+    renderAppAt('/tenants/acme/finance')
+
+    const banner = await screen.findByRole('status', { name: 'Statements need attention' })
+    expect(
+      await within(banner).findByText('2 statements need attention, 1 account is overdue')
+    ).toBeVisible()
+  })
+
+  it('banner_title_with_overdue_accounts_only', async () => {
+    mockHousehold({
+      overdue: {
+        accounts: [
+          ...OVERDUE.accounts,
+          {
+            ...OVERDUE.accounts[0]!,
+            accountId: ACCOUNT_CARD_ID,
+            name: 'Card A',
+            kind: 'credit_card',
+          },
+        ],
+      },
+    })
+    renderAppAt('/tenants/acme/finance')
+
+    const banner = await screen.findByRole('status', { name: 'Statements need attention' })
+    expect(await within(banner).findByText('2 accounts are overdue')).toBeVisible()
+  })
+
   it('shows nothing when no account is overdue', async () => {
     mockHousehold()
     let asked = false
@@ -240,21 +284,65 @@ describe('the Alert settings card', () => {
 })
 
 describe('the Planning income note', () => {
-  const NOTE =
-    'Your income isn’t in this forecast yet — confirm the suggested items below (or add your salary). Shortfall alerts start once it is.'
+  const NONE =
+    'Your income isn’t in this forecast yet — confirm or add your salary. Shortfall alerts start once it is.'
+  const PENDING = 'Some suggested income isn’t in this forecast yet — review the suggestions below.'
 
   it.each([
-    ['suggestions_pending', true],
-    ['none_confirmed', true],
-    ['ok', false],
-  ] as const)('planning_income_note_variants (%s)', async (incomeStatus, shown) => {
+    ['suggestions_pending', PENDING],
+    ['none_confirmed', NONE],
+    ['ok', null],
+  ] as const)('planning_income_note_variants (%s)', async (incomeStatus, note) => {
     mockHousehold({ forecast: { ...FINANCE_FORECAST, incomeStatus } })
     renderAppAt('/tenants/acme/finance/planning')
     await screen.findByRole('region', { name: 'Salary account forecast' })
-    if (shown) {
-      expect(await screen.findByText(NOTE)).toBeVisible()
-    } else {
-      expect(screen.queryByText(NOTE)).toBeNull()
+    if (note !== null) expect(await screen.findByText(note)).toBeVisible()
+    for (const other of [NONE, PENDING].filter((text) => text !== note)) {
+      expect(screen.queryByText(other)).toBeNull()
     }
+  })
+})
+
+describe('the statement reminders toggle', () => {
+  it('statement_reminders_toggle_sends_the_change', async () => {
+    mockHousehold()
+    let body: unknown
+    server.use(
+      http.patch(`${FINANCE}/accounts/${ACCOUNT_SAVINGS_ID}`, async ({ request }) => {
+        body = await request.json()
+        return ok({ ...FINANCE_ACCOUNTS[0], statementRemindersEnabled: false }, 'Account saved.')
+      })
+    )
+    const user = userEvent.setup()
+    renderAppAt('/tenants/acme/finance/accounts')
+
+    const salary = await screen.findByRole('listitem', { name: /Salary account/ })
+    await user.click(within(salary).getByRole('button', { name: 'Edit' }))
+    const toggle = await within(salary).findByRole('switch', { name: 'Statement reminders' })
+    expect(toggle).toBeChecked()
+    await user.click(toggle)
+    await user.click(within(salary).getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(body).toEqual({ statementRemindersEnabled: false }))
+  })
+
+  it('statement_reminders_off_is_shown_and_viewer_cannot_change_it', async () => {
+    mockHousehold({ role: 'viewer' })
+    server.use(
+      http.get(`${FINANCE}/accounts`, () =>
+        ok(
+          [{ ...FINANCE_ACCOUNTS[0], statementRemindersEnabled: false }, FINANCE_ACCOUNTS[1]],
+          'Accounts.'
+        )
+      )
+    )
+    renderAppAt('/tenants/acme/finance/accounts')
+
+    const salary = await screen.findByRole('listitem', { name: /Salary account/ })
+    expect(within(salary).getByText('Statement reminders off')).toBeVisible()
+    const card = screen.getByRole('listitem', { name: /Regalia/ })
+    expect(within(card).queryByText('Statement reminders off')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'Statement reminders' })).toBeNull()
   })
 })

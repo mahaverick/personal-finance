@@ -129,10 +129,15 @@ function ForecastSection({
 }) {
   return (
     <div className="grid min-w-0 gap-4">
-      {forecast.incomeStatus !== 'ok' && (
+      {forecast.incomeStatus === 'none_confirmed' && (
         <Note tone="info">
-          Your income isn’t in this forecast yet — confirm the suggested items below (or add your
-          salary). Shortfall alerts start once it is.
+          Your income isn’t in this forecast yet — confirm or add your salary. Shortfall alerts
+          start once it is.
+        </Note>
+      )}
+      {forecast.incomeStatus === 'suggestions_pending' && (
+        <Note tone="info">
+          Some suggested income isn’t in this forecast yet — review the suggestions below.
         </Note>
       )}
       <Gaps slug={slug} forecast={forecast} />

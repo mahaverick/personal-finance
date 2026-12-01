@@ -114,6 +114,10 @@ function AccountRow({
             Pays bills from {paysFrom.name} ••••{paysFrom.numberMask}
           </ItemDescription>
         )}
+        {!account.statementRemindersEnabled &&
+          (account.kind === 'savings' || account.kind === 'credit_card') && (
+            <ItemDescription className="line-clamp-none">Statement reminders off</ItemDescription>
+          )}
       </ItemContent>
       {canWrite && (
         <ItemActions>

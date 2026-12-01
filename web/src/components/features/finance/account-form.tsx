@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import {
   Form,
   FormControl,
+  FormDescription,
   FormError,
   FormField,
   FormItem,
@@ -13,6 +14,7 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import {
   FINANCE_ACCOUNT_KINDS,
   FINANCE_INSTITUTIONS,
@@ -236,9 +238,13 @@ export function CreateAccountForm({ slug, members, accounts, onDone }: AccountFo
   )
 }
 
+/** The kinds of account the statement-overdue reminder covers. */
+const REMINDED_KINDS: readonly FinanceAccount['kind'][] = ['savings', 'credit_card']
+
 /**
- * The form to change an account's name, owner and, for a card, the account
- * that pays it. It sends only what changed; the institution, kind and number
+ * The form to change an account's name, owner, for a card the account that
+ * pays it, and for a savings account or card whether its statements are
+ * reminded. It sends only what changed; the institution, kind and number
  * identify the account, so they are not offered.
  */
 export function EditAccountForm({
@@ -254,6 +260,7 @@ export function EditAccountForm({
     name: account.name,
     ownerMemberId: account.ownerMemberId ?? JOINT_VALUE,
     paysFromAccountId: account.paysFromAccountId ?? NONE_VALUE,
+    statementRemindersEnabled: account.statementRemindersEnabled,
   }
   const fields = useChangedFields(
     updateFinanceAccountSchema,
@@ -327,6 +334,29 @@ export function EditAccountForm({
                   serverErrors.clearField('paysFromAccountId')
                 }}
               />
+              <FormMessage />
+            </FormItem>
+          )}
+        </FormField>
+      )}
+      {REMINDED_KINDS.includes(account.kind) && (
+        <FormField form={form} name="statementRemindersEnabled">
+          {(field) => (
+            <FormItem className="sm:col-span-2">
+              <div className="flex items-center justify-between gap-4">
+                <div className="grid gap-1">
+                  <FormLabel>Statement reminders</FormLabel>
+                  <FormDescription>
+                    Remind the household when this account’s statements fall behind.
+                  </FormDescription>
+                </div>
+                <FormControl>
+                  <Switch
+                    checked={field.state.value === true}
+                    onCheckedChange={(checked: boolean) => field.handleChange(checked)}
+                  />
+                </FormControl>
+              </div>
               <FormMessage />
             </FormItem>
           )}
