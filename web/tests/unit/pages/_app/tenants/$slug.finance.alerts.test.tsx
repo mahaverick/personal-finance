@@ -184,6 +184,21 @@ describe('the overdue statements banner', () => {
     expect(await within(banner).findByText('2 accounts are overdue')).toBeVisible()
   })
 
+  it('keeps the overview when the overdue read fails', async () => {
+    mockHousehold()
+    let asked = false
+    server.use(
+      http.get(`${FINANCE}/statements/overdue`, () => {
+        asked = true
+        return fail('Something went wrong.', 500, 'INTERNAL')
+      })
+    )
+    renderAppAt('/tenants/acme/finance')
+    expect(await screen.findByRole('heading', { level: 3, name: 'Top merchants' })).toBeVisible()
+    await waitFor(() => expect(asked).toBe(true))
+    expect(screen.queryByRole('status', { name: 'Statements need attention' })).toBeNull()
+  })
+
   it('shows nothing when no account is overdue', async () => {
     mockHousehold()
     let asked = false

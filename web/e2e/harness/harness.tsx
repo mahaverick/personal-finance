@@ -1366,7 +1366,19 @@ const worker = setupWorker(
     ok(FINANCE_SUMMARY, 'Summary retrieved.')
   ),
   http.get('/api/v1/tenants/:slug/finance/settings', () =>
-    ok({ aiCategorisationEnabled: false }, 'Finance settings retrieved.')
+    ok(
+      {
+        aiCategorisationEnabled: false,
+        largeTransactionMinor: 5000000,
+        newMerchantMinor: 1000000,
+        statementOverdueDays: 40,
+        updatedAt: '2026-11-30T00:00:00.000Z',
+      },
+      'Finance settings retrieved.'
+    )
+  ),
+  http.get('/api/v1/tenants/:slug/finance/statements/overdue', () =>
+    ok({ accounts: [] }, 'Overdue statements retrieved.')
   ),
   http.get('/api/v1/tenants/:slug/finance/budgets/average', () =>
     ok({ threeMonthAverageMinor: 725000 }, 'Average retrieved.')
