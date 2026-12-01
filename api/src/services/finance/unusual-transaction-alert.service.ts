@@ -7,13 +7,14 @@
  *   email; or
  * - to a new merchant: at least `newMerchantMinor`, and no line of the
  *   household names the same normalised merchant in the 365 days before the
- *   line's date, in-app only.
+ *   line's date, in-app only, and only once the household's history reaches
+ *   back 90 days before the line.
  * A line that is both is one alert, the large one. The settings are read
  * when the alert is decided; an alert already recorded is never changed.
  *
  * Alerts are `finance_alerts` rows sent by the shared outbox (`sendPending`).
- * The key `unusual:<transactionId>` holds the line, so a re-run never alerts
- * twice. The notice names the account, the amount and the day, never the
+ * The key `unusual:<accountId>:<fingerprint>` holds the line's stable identity,
+ * so a re-run, or a statement deleted and imported again, never alerts twice. The notice names the account, the amount and the day, never the
  * merchant or the description, and its in-app notice sends the reader to the
  * Transactions page.
  */
@@ -21,10 +22,14 @@ import {
   FINANCE_ALERT_TIME_ZONE,
   UNUSUAL_EXCLUDED_FLAGS,
   UNUSUAL_NEW_MERCHANT_LOOKBACK_DAYS,
+  UNUSUAL_NEW_MERCHANT_MIN_HISTORY_DAYS,
   UNUSUAL_TRANSACTION_RECENT_DAYS,
 } from '@/constants/finance.constants'
 import type { NewFinanceAlert } from '@/database/models/finance-alert.model'
-import { FinanceAlertRepository } from '@/repositories/finance-alert.repository'
+import {
+  FinanceAlertRepository,
+  type UnusualCandidate,
+} from '@/repositories/finance-alert.repository'
 import { withTransaction } from '@/services/database.service'
 import { sendPending } from '@/services/finance/card-alert.service'
 import { getSettings } from '@/services/finance/settings.service'
@@ -65,20 +70,42 @@ export interface UnusualTransactionEvaluation {
 }
 
 /**
+ * The dedupe key of a line's alert: its account and the first 32 hex digits
+ * of its fingerprint (the whole column is 100 characters). Unlike the line's
+ * id, the fingerprint survives deleting a statement and importing it again.
+ * @param line - The line.
+ * @returns The key.
+ */
+function unusualKey(line: UnusualCandidate): string {
+  return `unusual:${line.accountId}:${line.fingerprint.slice(0, 32)}`
+}
+
+/**
  * The days each normalised merchant appears on, from the household's lines
  * in a window.
  * @param tenantId - The household.
  * @param from - The first day of the window, `YYYY-MM-DD`.
  * @param to - The last day of the window, `YYYY-MM-DD`.
+ * @param merchants - The candidate merchants, as stored; only lines that may name one are read.
  * @returns Merchant to the days it was posted.
  */
 async function merchantDays(
   tenantId: string,
   from: string,
-  to: string
+  to: string,
+  merchants: string[]
 ): Promise<Map<string, string[]>> {
   const days = new Map<string, string[]>()
-  for (const row of await alertRepository.listMerchantDays(tenantId, from, to)) {
+  const firstWords = [
+    ...new Set(
+      merchants.map((merchant) =>
+        (normaliseMerchant(merchant).split(' ')[0] ?? '').replaceAll(/[^A-Z0-9]/g, '')
+      )
+    ),
+  ]
+  // A merchant with no letter or digit is matched by any line.
+  const rows = await alertRepository.listMerchantDays(tenantId, from, to, firstWords)
+  for (const row of rows) {
     const merchant = normaliseMerchant(row.merchant)
     const seen = days.get(merchant)
     if (seen === undefined) days.set(merchant, [row.postedOn])
@@ -105,39 +132,52 @@ export async function evaluateUnusualTransactions(
   const today = isoDayInZone(now, FINANCE_ALERT_TIME_ZONE)
   const since = addDays(today, -UNUSUAL_TRANSACTION_RECENT_DAYS)
   const settings = await getSettings(tenantId)
-  // The new-merchant amount is never above the large one, so it is the floor.
+  // The smaller of the two amounts is the floor for any alert.
+  const floor = Math.min(settings.newMerchantMinor, settings.largeTransactionMinor)
   const candidates = await alertRepository.listUnusualCandidates(
     tenantId,
     since,
-    settings.newMerchantMinor,
+    floor,
     UNUSUAL_EXCLUDED_FLAGS,
     transactionIds
   )
-  const keys =
-    candidates.length === 0 ? new Set<string>() : await alertRepository.listKeys(tenantId)
-  const fresh = candidates.filter((line) => !keys.has(`unusual:${line.id}`))
+  const existing = await alertRepository.listExistingKeys(
+    tenantId,
+    candidates.map((line) => unusualKey(line))
+  )
+  const fresh = candidates.filter((line) => !existing.has(unusualKey(line)))
   const rows: NewFinanceAlert[] = []
-  const needsHistory = fresh.some((line) => line.amountMinor < settings.largeTransactionMinor)
-  const history = needsHistory
-    ? await merchantDays(
-        tenantId,
-        addDays(fresh[0]!.postedOn, -UNUSUAL_NEW_MERCHANT_LOOKBACK_DAYS),
-        today
-      )
-    : new Map<string, string[]>()
+  const small = fresh.filter((line) => line.amountMinor < settings.largeTransactionMinor)
+  const earliest = small.length === 0 ? null : await alertRepository.earliestLineDay(tenantId)
+  const history =
+    small.length === 0 || earliest === null
+      ? new Map<string, string[]>()
+      : await merchantDays(
+          tenantId,
+          addDays(small[0]!.postedOn, -UNUSUAL_NEW_MERCHANT_LOOKBACK_DAYS),
+          today,
+          small.map((line) => line.merchant)
+        )
   for (const line of fresh) {
     const isLarge = line.amountMinor >= settings.largeTransactionMinor
     if (!isLarge) {
-      const earliest = addDays(line.postedOn, -UNUSUAL_NEW_MERCHANT_LOOKBACK_DAYS)
+      // With under 90 days of history before the line, every merchant looks new.
+      if (
+        earliest === null ||
+        earliest > addDays(line.postedOn, -UNUSUAL_NEW_MERCHANT_MIN_HISTORY_DAYS)
+      ) {
+        continue
+      }
+      const from = addDays(line.postedOn, -UNUSUAL_NEW_MERCHANT_LOOKBACK_DAYS)
       const seen = history
         .get(normaliseMerchant(line.merchant))
-        ?.some((day) => day >= earliest && day < line.postedOn)
+        ?.some((day) => day >= from && day < line.postedOn)
       if (seen === true) continue
     }
     rows.push({
       tenantId,
       kind: 'unusual_transaction',
-      dedupeKey: `unusual:${line.id}`,
+      dedupeKey: unusualKey(line),
       accountId: line.accountId,
       details: {
         accountName: line.accountName,

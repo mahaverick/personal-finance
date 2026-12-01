@@ -75,7 +75,7 @@ interface Home {
  * A household with an owner and an editor, one account and one statement.
  * @returns The household.
  */
-async function home(): Promise<Home> {
+async function home(options: { anchor?: boolean } = {}): Promise<Home> {
   const owner = await createTrackedUser({ firstName: 'Asha', lastName: 'Rao' })
   const partner = await createTrackedUser({ firstName: 'Ravi', lastName: 'Rao' })
   const tenant = await tenantRepository.create({
@@ -92,7 +92,12 @@ async function home(): Promise<Home> {
     insert into finance_statements (tenant_id, account_id, file_key, file_sha256, byte_size, status, period_start, period_end)
     values (${tenant.id}, ${account!.id}, ${`k/${randomUUID()}`}, ${randomUUID().replaceAll('-', '').repeat(2)}, 1,
             'imported', ${addDays(TODAY, -400)}, ${TODAY}) returning id`
-  return { tenant, owner, partner, accountId: account!.id, statementId: statement!.id }
+  const made = { tenant, owner, partner, accountId: account!.id, statementId: statement!.id }
+  // Old history, so a new merchant can be told from a household that has only just begun.
+  if (options.anchor !== false) {
+    await addLine(made, { daysAgo: 500, merchant: 'ANCHOR', amountMinor: 100 })
+  }
+  return made
 }
 
 /**
@@ -105,6 +110,7 @@ async function home(): Promise<Home> {
  * @param line.amountMinor - Paise.
  * @param line.direction - Debit by default.
  * @param line.flags - Flags, none by default.
+ * @param line.fingerprint - The line's fingerprint; a fresh one by default.
  * @returns The line's id.
  */
 async function addLine(
@@ -115,6 +121,7 @@ async function addLine(
     amountMinor: number
     direction?: 'debit' | 'credit'
     flags?: string[]
+    fingerprint?: string
   },
   base: string = TODAY
 ): Promise<string> {
@@ -122,7 +129,7 @@ async function addLine(
     insert into finance_transactions (tenant_id, account_id, statement_id, posted_on, description, merchant, amount_minor, direction, flags, fingerprint)
     values (${h.tenant.id}, ${h.accountId}, ${h.statementId}, ${addDays(base, -line.daysAgo)}, ${line.merchant},
             ${line.merchant}, ${line.amountMinor}, ${line.direction ?? 'debit'}, ${line.flags ?? []}::text[],
-            ${randomUUID().replaceAll('-', '').repeat(2)}) returning id`
+            ${line.fingerprint ?? randomUUID().replaceAll('-', '').repeat(2)}) returning id`
   return row!.id
 }
 
@@ -134,9 +141,13 @@ async function addLine(
 async function alertsOf(
   h: Home
 ): Promise<{ kind: string; dedupeKey: string; accountId: string | null; isEmailed: boolean }[]> {
+  // The key holds the line's account and fingerprint; show it as the line's id.
   return sql`
-    select kind, dedupe_key as "dedupeKey", account_id as "accountId", is_emailed as "isEmailed"
-    from finance_alerts where tenant_id = ${h.tenant.id} order by dedupe_key`
+    select f.kind, 'unusual:' || t.id as "dedupeKey", f.account_id as "accountId", f.is_emailed as "isEmailed"
+    from finance_alerts f
+    join finance_transactions t on t.tenant_id = f.tenant_id
+      and f.dedupe_key = 'unusual:' || t.account_id || ':' || left(t.fingerprint, 32)
+    where f.tenant_id = ${h.tenant.id} order by t.id`
 }
 
 /**
@@ -234,6 +245,62 @@ describe('unusual transaction alert', () => {
     const notices = await noticesOf(h)
     expect(notices).toHaveLength(2)
     expect(notices[0]?.body).toContain('is larger than usual.')
+  })
+
+  it('statement_delete_and_reimport_does_not_alert_again', async () => {
+    const h = await home()
+    const fingerprint = randomUUID().replaceAll('-', '').repeat(2)
+    await addLine(h, { daysAgo: 1, merchant: 'FAKESHOP', amountMinor: LARGE, fingerprint })
+    await addLine(h, {
+      daysAgo: 1,
+      merchant: 'NEWSHOP',
+      amountMinor: NEW_MERCHANT,
+      fingerprint: fingerprint.split('').toReversed().join(''),
+    })
+    await evaluateUnusualTransactions(h.tenant.id, NOW)
+    expect(await alertsOf(h)).toHaveLength(2)
+    expect(await noticesOf(h)).toHaveLength(4)
+
+    // Delete the statement, taking its lines and so the merchant's history, and import it again.
+    await sql`delete from finance_statements where id = ${h.statementId}`
+    const [statement] = await sql<{ id: string }[]>`
+      insert into finance_statements (tenant_id, account_id, file_key, file_sha256, byte_size, status, period_start, period_end)
+      values (${h.tenant.id}, ${h.accountId}, ${`k/${randomUUID()}`}, ${randomUUID().replaceAll('-', '').repeat(2)}, 1, 'imported', ${addDays(TODAY, -400)}, ${TODAY}) returning id`
+    const again = { ...h, statementId: statement!.id }
+    await addLine(again, { daysAgo: 500, merchant: 'ANCHOR', amountMinor: 100 })
+    await addLine(again, { daysAgo: 1, merchant: 'FAKESHOP', amountMinor: LARGE, fingerprint })
+    await addLine(again, {
+      daysAgo: 1,
+      merchant: 'NEWSHOP',
+      amountMinor: NEW_MERCHANT,
+      fingerprint: fingerprint.split('').toReversed().join(''),
+    })
+    await evaluateUnusualTransactions(h.tenant.id, NOW)
+    await runUnusualTransactionAlerts(NOW)
+
+    const [count] = await sql<
+      { n: number }[]
+    >`select count(*)::int as n from finance_alerts where tenant_id = ${h.tenant.id}`
+    expect(count?.n).toBe(2)
+    expect(await noticesOf(h)).toHaveLength(4)
+  })
+
+  it('no_new_merchant_alerts_without_90_days_of_history', async () => {
+    const h = await home({ anchor: false })
+    await addLine(h, { daysAgo: 89, merchant: 'OLDSHOP', amountMinor: 100 })
+    const earlier = await addLine(h, { daysAgo: 1, merchant: 'NEWSHOP', amountMinor: NEW_MERCHANT })
+    const large = await addLine(h, { daysAgo: 1, merchant: 'BIGSHOP', amountMinor: LARGE })
+
+    await evaluateUnusualTransactions(h.tenant.id, NOW)
+    expect(await keysOf(h)).toEqual([`unusual:${large}`])
+
+    // History reaching back exactly 90 days makes a new merchant count.
+    await addLine(h, { daysAgo: 91, merchant: 'OLDSHOP', amountMinor: 100 })
+    const fresh = await addLine(h, { daysAgo: 1, merchant: 'OTHERSHOP', amountMinor: NEW_MERCHANT })
+    await evaluateUnusualTransactions(h.tenant.id, NOW)
+    expect(new Set(await keysOf(h))).toEqual(
+      new Set([`unusual:${large}`, `unusual:${earlier}`, `unusual:${fresh}`])
+    )
   })
 
   it('backfill_is_quiet', async () => {

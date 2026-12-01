@@ -633,6 +633,13 @@ export const UNUSUAL_TRANSACTION_RECENT_DAYS = 30
 export const UNUSUAL_NEW_MERCHANT_LOOKBACK_DAYS = 365
 
 /**
+ * A merchant counts as new only once the household's history reaches back
+ * this many days before the line; a household that has just begun importing
+ * has no history to call a merchant new against.
+ */
+export const UNUSUAL_NEW_MERCHANT_MIN_HISTORY_DAYS = 90
+
+/**
  * A debit carrying any of these flags is never unusual: it is money moving
  * between the household's own accounts, or a bank or card charge.
  */

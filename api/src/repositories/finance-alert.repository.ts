@@ -5,7 +5,7 @@
  * tenant, except the two that find which households the daily run visits,
  * which return tenant ids and nothing else.
  */
-import { and, asc, eq, isNull, sql, type SQL } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm'
 import { CARD_ISSUER_MARKERS } from '@/constants/finance-transfer.constants'
 import type { FinanceAccountKind, FinanceInstitution } from '@/constants/finance.constants'
 import {
@@ -156,6 +156,11 @@ export type UnusualCandidate = {
   postedOn: string
   merchant: string
   amountMinor: number
+  /**
+   * The line's stable identity within its account; keeps its alert one alert
+   * when the statement is deleted and imported again.
+   */
+  fingerprint: string
 }
 
 /**
@@ -364,7 +369,7 @@ export class FinanceAlertRepository {
     const rows = await executor.execute<UnusualCandidate>(sql`
       select c.id, c.account_id as "accountId", a.name as "accountName",
              to_char(c.posted_on, 'YYYY-MM-DD') as "postedOn", c.merchant,
-             c.amount_minor::float8 as "amountMinor"
+             c.amount_minor::float8 as "amountMinor", c.fingerprint
       from finance_transactions c
       join finance_accounts a on a.id = c.account_id and a.deleted_at is null
       where c.tenant_id = ${tenantId} and c.direction = 'debit'
@@ -376,12 +381,14 @@ export class FinanceAlertRepository {
   }
 
   /**
-   * The merchant and day of every line of the household posted within a
-   * window, in either direction and on any account, for the new-merchant
-   * check.
+   * The merchant and day of the household's lines posted within a window, in
+   * either direction and on any account, that may name one of the merchants
+   * (a superset: the name's first word, letters and digits only, appears in
+   * the stored merchant), for the new-merchant check.
    * @param tenantId - The household.
    * @param from - The first day, `YYYY-MM-DD`.
    * @param to - The last day, `YYYY-MM-DD`.
+   * @param firstWords - The first word of each normalised merchant, letters and digits only.
    * @param executor - Where to run the query. Defaults to the pool.
    * @returns One row per merchant and day.
    */
@@ -389,13 +396,53 @@ export class FinanceAlertRepository {
     tenantId: string,
     from: string,
     to: string,
+    firstWords: string[],
     executor: DbExecutor = db
   ): Promise<{ merchant: string; postedOn: string }[]> {
+    if (firstWords.length === 0) return []
+    const patterns = sql.join(
+      firstWords.map((word) => sql`${`%${word}%`}`),
+      sql`, `
+    )
     const rows = await executor.execute<{ merchant: string; postedOn: string }>(sql`
       select distinct merchant, to_char(posted_on, 'YYYY-MM-DD') as "postedOn"
       from finance_transactions
-      where tenant_id = ${tenantId} and posted_on >= ${from}::date and posted_on <= ${to}::date`)
+      where tenant_id = ${tenantId} and posted_on >= ${from}::date and posted_on <= ${to}::date
+        and regexp_replace(upper(merchant), '[^A-Z0-9]', '', 'g') like any (array[${patterns}]::text[])`)
     return [...rows]
+  }
+
+  /**
+   * Which of some dedupe keys the household already holds.
+   * @param tenantId - The household.
+   * @param keys - The keys to look for.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns The keys that exist.
+   */
+  async listExistingKeys(
+    tenantId: string,
+    keys: string[],
+    executor: DbExecutor = db
+  ): Promise<Set<string>> {
+    if (keys.length === 0) return new Set()
+    const rows = await executor
+      .select({ dedupeKey: alert.dedupeKey })
+      .from(alert)
+      .where(and(eq(alert.tenantId, tenantId), inArray(alert.dedupeKey, keys)))
+    return new Set(rows.map((row) => row.dedupeKey))
+  }
+
+  /**
+   * The first day any line of the household was posted.
+   * @param tenantId - The household.
+   * @param executor - Where to run the query. Defaults to the pool.
+   * @returns `YYYY-MM-DD`, or null when it has no line.
+   */
+  async earliestLineDay(tenantId: string, executor: DbExecutor = db): Promise<string | null> {
+    const rows = await executor.execute<{ day: string | null }>(sql`
+      select to_char(min(posted_on), 'YYYY-MM-DD') as day
+      from finance_transactions where tenant_id = ${tenantId}`)
+    return rows[0]?.day ?? null
   }
 
   /**
